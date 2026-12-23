@@ -88,7 +88,7 @@ class FpsVerdict {
         if (FpsWay == 0 && LowWay == 0) return "No clear difference";
         double f = FpsWay > 0 ? Pc(Fps0, Fps1) : 0, l = LowWay > 0 ? Pc(Low0, Low1) : 0; return l > f ? l.ToString("0", CultureInfo.InvariantCulture) + "% better 1% low" : f.ToString("0", CultureInfo.InvariantCulture) + "% more FPS";
     } }
-    public Bitmap Picture(string gpu, string cpu) {
+    public Bitmap Picture(string gpu, string cpu, string game = "Fortnite") {
         Bitmap bmp = new Bitmap(1200, 630, PixelFormat.Format32bppArgb); bmp.SetResolution(96, 96);
         Color back = Color.FromArgb(13, 14, 19), line = Color.FromArgb(38, 42, 54), grey = Color.FromArgb(92, 99, 117), dim = Color.FromArgb(150, 157, 173), white = Color.FromArgb(242, 244, 248), green = Color.FromArgb(52, 230, 160), amber = Color.FromArgb(246, 189, 84);
         using (Graphics g = Graphics.FromImage(bmp)) using (Font small = Fonts.Poppins("", 15.5f), label = Fonts.Poppins("Medium", 17f), num = Fonts.Poppins("SemiBold", 16.5f), brand = Fonts.Poppins("SemiBold", 19.5f), change = Fonts.Poppins("SemiBold", 28f), head = Fonts.Poppins("SemiBold", 51f)) {
@@ -96,7 +96,7 @@ class FpsVerdict {
             using (StringFormat left = new StringFormat(StringFormat.GenericTypographic), right = new StringFormat(StringFormat.GenericTypographic)) {
                 left.FormatFlags |= StringFormatFlags.NoWrap; left.Trimming = StringTrimming.EllipsisCharacter; left.LineAlignment = right.LineAlignment = StringAlignment.Center; right.Alignment = StringAlignment.Far; right.FormatFlags |= StringFormatFlags.NoWrap;
                 Action<string, Font, Color, float, float, float, float, StringFormat> put = delegate(string s, Font f, Color c, float x, float y, float w, float h, StringFormat sf) { using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, new RectangleF(x, y, w, h), sf); };
-                put("Believer Tweaks", brand, white, 64, 44, 500, 40, left); put("Fortnite, before and after", small, dim, 636, 44, 500, 40, right);
+                put("Believer Tweaks", brand, white, 64, 44, 500, 40, left); put(game + ", before and after", small, dim, 636, 44, 500, 40, right);
                 bool drop = FpsWay < 0 || LowWay < 0; put(Headline, head, drop ? amber : FpsWay > 0 || LowWay > 0 ? green : white, 60, 108, 1080, 110, left);
                 string[] cap = { "Average FPS", "1% low", "0.1% low" }; double[] a = { Fps0, Low0, Tiny0 }, z = { Fps1, Low1, Tiny1 }; int[] way = { FpsWay, LowWay, TinyWay }; int rows = HasTiny ? 3 : 2; double max = Math.Max(1, a.Take(rows).Concat(z.Take(rows)).Max()); float step = rows == 3 ? 88 : 120, top = rows == 3 ? 240 : 250;
                 for (int i = 0; i < rows; i++) {
@@ -187,7 +187,7 @@ partial class MainForm {
         vdRows.Set(CompareRows.Of(v, true));
         // the last run before, under the last run in the frame-time chart (benchmark_last.txt is that last run)
         List<double> fa = null;
-        if (runs.Count > 0 && !v.Same) fa = BenchLoadFrames(BenchFramesFor(runs[0].Profile, runs[0].Secs));
+        if (runs.Count > 0 && !v.Same) fa = BenchLoadFrames(BenchFramesFor(runs[0].Profile, runs[0].Secs, runs[0].Game));
         if (benchChart == null) return;
         benchChart.SetBefore(fa);
         benchLegend.Text = fa != null && fa.Count > 1 ? "Grey: your last run before the change. Lower is better." : "Lower and flatter is better. Red marks are stutters.";
@@ -196,8 +196,8 @@ partial class MainForm {
     // What one tweak did on this PC (see TweakProof). null: never measured off and then on, or the runs are from before 3.3.3.
     internal static TweakProof ProofOf(string id, List<BenchRun> all, Dictionary<string, HashSet<string>> ids) {
         TweakProof best = null; DateTime bestWhen = DateTime.MinValue;
-        foreach (int secs in all.Where(r => r.Profile != null).Select(r => r.Secs).Distinct().ToList()) {
-            List<BenchRun> runs = all.Where(r => r.Profile != null && r.Secs == secs).ToList();
+        foreach (IGrouping<string, BenchRun> kind in all.Where(r => r.Profile != null).GroupBy(r => r.Secs + "," + r.Game).ToList()) {  // one length in one game
+            List<BenchRun> runs = kind.ToList(); int secs = runs[0].Secs;
             List<string> blocks = new List<string>();  // the settings of each block of runs in a row
             foreach (BenchRun r in runs) if (blocks.Count == 0 || blocks[blocks.Count - 1] != r.Profile) blocks.Add(r.Profile);
             for (int k = blocks.Count - 1; k >= 1; k--) {
@@ -218,14 +218,14 @@ partial class MainForm {
     }
     void CopyVerdict() {
         if (verdict == null || !verdict.Ready) return;
-        try { using (Bitmap b = verdict.Picture(hw.Gpu ?? "", hw.Cpu ?? "")) Clipboard.SetImage(b); SetStatus("Copied. Paste it into Discord with Ctrl + V."); } catch (Exception ex) { SetStatus("Error: " + ex.Message); }
+        try { using (Bitmap b = verdict.Picture(hw.Gpu ?? "", hw.Cpu ?? "", play.Name)) Clipboard.SetImage(b); SetStatus("Copied. Paste it into Discord with Ctrl + V."); } catch (Exception ex) { SetStatus("Error: " + ex.Message); }
     }
     void SaveVerdict() {
         if (verdict == null || !verdict.Ready) return;
         using (SaveFileDialog d = new SaveFileDialog()) {
             d.Filter = "PNG (*.png)|*.png"; d.FileName = "Believer_result.png"; d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
             if (d.ShowDialog(this) != DialogResult.OK) return;
-            try { using (Bitmap b = verdict.Picture(hw.Gpu ?? "", hw.Cpu ?? "")) b.Save(d.FileName, ImageFormat.Png); SetStatus("Saved: your result as a picture."); } catch (Exception ex) { SetStatus("Error: " + ex.Message); }
+            try { using (Bitmap b = verdict.Picture(hw.Gpu ?? "", hw.Cpu ?? "", play.Name)) b.Save(d.FileName, ImageFormat.Png); SetStatus("Saved: your result as a picture."); } catch (Exception ex) { SetStatus("Error: " + ex.Message); }
         }
     }
 }

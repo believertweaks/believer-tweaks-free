@@ -24,11 +24,13 @@ partial class MainForm {
         SetRow(c, r, "Animations", "Short fades and slides. Turn them off on a very slow PC.", Tgl(Prefs.Anim, delegate(bool on) { Settings.Set("anim", on ? "1" : "0"); Prefs.Load(); SetStatus("Settings: animations are " + (on ? "on." : "off.")); }));
         y = c.Bottom + 20;
 
-        Caption(p, "BEHAVIOR", 26, y); c = Card(24, y + 22, 742, 3 * RowStep); p.Controls.Add(c); r = 0;
+        Caption(p, "BEHAVIOR", 26, y); c = Card(24, y + 22, 742, 4 * RowStep); p.Controls.Add(c); r = 0;
         setRun = Tgl(Settings.Get("autostart_exe", "").Length > 0, SetAutoStart);
         r = SetRow(c, r, "Start with Windows", Edition.IsFree ? "Opens in the tray, next to the clock, when you sign in." : "Opens in the tray when you sign in, so Game Mode is always ready.", setRun);
         setClose = new SegBar("Quits the app", "Keeps it in the tray"); setClose.Picked += delegate(int i) { Settings.Set("close_to", i == 0 ? "quit" : "tray"); SetStatus("Settings: closing the window " + (i == 0 ? "quits the app." : "keeps the app in the tray.")); };
         r = SetRow(c, r, "Closing the window", Edition.IsFree ? "The tray keeps it one click away." : "Game Mode works only while the app is running.", setClose); SettingsCloseShow();
+        setNews = Tgl(UpdWatch.On, SetNews);
+        r = SetRow(c, r, "New versions", "A small window tells you after Windows starts, also while the app is closed.", setNews);
         SetRow(c, r, "Notifications", NotifySub, Tgl(Prefs.Notify, delegate(bool on) { Settings.Set("notify", on ? "1" : "0"); Prefs.Load(); SetStatus("Settings: notifications are " + (on ? "on." : "off.")); }));
         y = c.Bottom + 20;
 

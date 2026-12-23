@@ -25,9 +25,11 @@ partial class MainForm {
         else if (t.Exp) tags.Add(new KeyValuePair<string, Color>("EXPERIMENTAL", Theme.Warn));
         else if (t.Hidden) tags.Add(new KeyValuePair<string, Color>("REMOVED", Theme.Warn));
         else if (t.Insecure) tags.Add(new KeyValuePair<string, Color>("LOWERS PROTECTION", Theme.Warn));
+        else if (!tg.On && InUse.Quick(t)) tags.Add(new KeyValuePair<string, Color>("IN USE HERE", Theme.Warn));  // InUse.cs: this PC needs what it stops
         else if (!string.IsNullOrEmpty(t.Tag)) tags.Add(new KeyValuePair<string, Color>(t.Tag, Theme.Dim));
         if (t.Reboot) tags.Add(new KeyValuePair<string, Color>("RESTART", Theme.Dim));
         TweakCard r = new TweakCard(TweakIcon(t), TweakTint(t), t.Title, t.Desc, tags, tg);
+        string offWhen = OffWhen(t); if (offWhen != null) TweakCard.Tips.SetToolTip(tg, WrapTip(offWhen));
         tg.Toggled += delegate { OnToggle(t, tg); };
         pairs.Add(new KeyValuePair<Tweak, Toggle>(t, tg));
         r.Open += delegate { ShowTweakInfo(t, tg); };
@@ -73,6 +75,11 @@ partial class MainForm {
             CapsLabel cr = new CapsLabel("THE RISK"); cr.ForeColor = Theme.Bad; cr.SetBounds(24, y, 200, 16); body.Controls.Add(cr); y += 22;
             Label rk = Lbl(body, t.Risk, Theme.Small, Theme.Text, 24, y, 510, 10); rk.Height = Measure(rk) + 4; y = rk.Bottom + 16;
         }
+        UseFact use = InUse.Of(t);
+        if (use != null) {
+            CapsLabel cu = new CapsLabel("THIS PC USES IT"); cu.ForeColor = Theme.Warn; cu.SetBounds(24, y, 300, 16); body.Controls.Add(cu); y += 22;
+            Label us = Lbl(body, use.ToString(), Theme.Small, Theme.Text, 24, y, 510, 10); us.UseMnemonic = false; us.Height = Measure(us) + 4; y = us.Bottom + 16;
+        }
         string avoid = t.Cat != null ? t.Avoid : Tweaks.AvoidText(t.Id);
         if (!string.IsNullOrEmpty(avoid)) {
             CapsLabel ca = new CapsLabel("SKIP IT IF"); ca.ForeColor = Theme.Warn; ca.SetBounds(24, y, 200, 16); body.Controls.Add(ca); y += 22;
@@ -90,7 +97,7 @@ partial class MainForm {
         }
         CapsLabel cw = new CapsLabel("WHAT IT CHANGES"); cw.SetBounds(24, y, 200, 16); body.Controls.Add(cw); y += 22;
         TextBox tb = new TextBox(); tb.Multiline = true; tb.ReadOnly = true; tb.BorderStyle = BorderStyle.None; tb.ScrollBars = ScrollBars.Vertical;
-        tb.BackColor = Theme.Card; tb.ForeColor = Theme.Dim; tb.Font = Theme.Small; tb.Text = t.Details().Replace("\r\n", "\n").Replace("\n", "\r\n");
+        tb.BackColor = Theme.Card; tb.ForeColor = Theme.Dim; tb.Font = Theme.Small; tb.Text = ((t.Here() == null ? "" : t.Here() + "\r\n\r\n") + t.Details()).Replace("\r\n", "\n").Replace("\n", "\r\n");
         int boxH = Math.Max(60, H - 2 - 70 - y);
         RoundPanel tbHost = new RoundPanel(); tbHost.SetBounds(24, y, 510, boxH); body.Controls.Add(tbHost);
         tb.SetBounds(12, 10, 486, boxH - 20); tbHost.Controls.Add(tb);
@@ -119,6 +126,11 @@ partial class MainForm {
         Label gain = Lbl(body, t.Desc, Theme.Small, Theme.Dim, 24, y, 470, 10); gain.Height = Measure(gain) + 4; y = gain.Bottom + 16;
         CapsLabel cr = new CapsLabel("THE RISK"); cr.ForeColor = Theme.Bad; cr.SetBounds(24, y, 200, 16); body.Controls.Add(cr); y += 22;
         Label rk = Lbl(body, t.Risk, Theme.Body, Theme.Text, 24, y, 470, 10); rk.Height = Measure(rk) + 4; y = rk.Bottom + 16;
+        UseFact use = InUse.Of(t);
+        if (use != null) {
+            CapsLabel cu = new CapsLabel("THIS PC USES IT"); cu.ForeColor = Theme.Warn; cu.SetBounds(24, y, 300, 16); body.Controls.Add(cu); y += 22;
+            Label us = Lbl(body, use.ToString(), Theme.Body, Theme.Text, 24, y, 470, 10); us.UseMnemonic = false; us.Height = Measure(us) + 4; y = us.Bottom + 16;
+        }
         string avoid = Tweaks.AvoidText(t.Id);
         if (!string.IsNullOrEmpty(avoid)) {
             CapsLabel ca = new CapsLabel("SKIP IT IF"); ca.ForeColor = Theme.Warn; ca.SetBounds(24, y, 200, 16); body.Controls.Add(ca); y += 22;

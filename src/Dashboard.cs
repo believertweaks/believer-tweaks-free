@@ -69,8 +69,8 @@ partial class MainForm {
                 if (t == null || t.IsOn()) continue;
                 if (t.WhyNot() != null) { skip++; continue; }
                 if (!CanApply(t)) { pro++; continue; }
-                ListViewItem it = new ListViewItem(t.Title + (t.Exp ? "   [experimental]" : "")); it.Tag = t; it.UseItemStyleForSubItems = false;
-                it.SubItems.Add(""); it.Checked = !t.Exp; lv.Items.Add(it); n++;
+                ListViewItem it = new ListViewItem(t.Title + (t.Exp ? "   [experimental]" : InUse.Of(t) != null ? "   [this PC uses it]" : "")); it.Tag = t; it.UseItemStyleForSubItems = false;
+                it.SubItems.Add(""); it.Checked = !t.Exp && InUse.Of(t) == null; lv.Items.Add(it); n++;
             }
             if (n == 0) { ListViewItem none = new ListViewItem("Everything in this profile is already on."); none.SubItems.Add(""); lv.Items.Add(none); }
             info.Text = n + " change(s) can be applied." + (pro > 0 ? " " + pro + " more with Pro." : "") + (skip > 0 ? " " + skip + " not needed on this PC." : ""); pb.Value = 0;

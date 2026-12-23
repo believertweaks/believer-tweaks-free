@@ -3,6 +3,7 @@
 // of one swap chain of the game process. Nothing is injected into the game and no game memory is read.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -24,6 +25,8 @@ class FrameCapture : IDisposable {
     readonly HashSet<int> pids;
     readonly object sync = new object();
     readonly Dictionary<long, List<double>> chains = new Dictionary<long, List<double>>();
+    readonly Dictionary<long, List<long>> ends = new Dictionary<long, List<long>>();  // when each of those frames was presented, in processor ticks
+    readonly Dictionary<long, int> presenter = new Dictionary<long, int>();           // the thread that presents
     readonly Dictionary<long, long> lastTs = new Dictionary<long, long>();
     readonly HashSet<long> interrupted = new HashSet<long>();
     readonly long g0, g1;
@@ -64,7 +67,7 @@ class FrameCapture : IDisposable {
         logfile = Marshal.AllocHGlobal(448); Marshal.Copy(new byte[448], 0, logfile, 448);
         namePtr = Marshal.StringToHGlobalUni(SessionName);
         Marshal.WriteIntPtr(logfile, 8, namePtr);
-        Marshal.WriteInt32(logfile, 28, 0x10000100);  // PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_REAL_TIME
+        Marshal.WriteInt32(logfile, 28, 0x10001100);  // PROCESS_TRACE_MODE_EVENT_RECORD | _RAW_TIMESTAMP (processor ticks, so other recordings fit to it) | _REAL_TIME
         cb = OnEvent; Marshal.WriteIntPtr(logfile, 424, Marshal.GetFunctionPointerForDelegate(cb));
         trace = OpenTraceW(logfile);
         if (trace == InvalidTrace) { Error = "Could not open the frame capture (error " + Marshal.GetLastWin32Error() + ")."; Dispose(); return false; }
@@ -74,7 +77,7 @@ class FrameCapture : IDisposable {
         return true;
     }
 
-    // EVENT_RECORD (x64): EventHeader.ProcessId at 12, TimeStamp at 16 (100 ns units), ProviderId at 24, EventDescriptor.Id at 40,
+    // EVENT_RECORD (x64): EventHeader.ThreadId at 8, ProcessId at 12, TimeStamp at 16 (processor ticks), ProviderId at 24, EventDescriptor.Id at 40,
     // UserDataLength at 86, UserData at 96. The first field of Present::Start is the swap chain pointer.
     void OnEvent(IntPtr rec) {
         try {
@@ -85,12 +88,15 @@ class FrameCapture : IDisposable {
             int len = (ushort)Marshal.ReadInt16(rec, 86); IntPtr ud = Marshal.ReadIntPtr(rec, 96);
             long chain = len >= 8 && ud != IntPtr.Zero ? Marshal.ReadInt64(ud) : 0;
             lock (sync) {
+                if (ts < from) return;  // shown before the recording began, Windows only hands it over late
                 long prev;
                 if (lastTs.TryGetValue(chain, out prev)) {
-                    double ms = (ts - prev) / 10000.0;
+                    double ms = (ts - prev) * 1000.0 / Stopwatch.Frequency;
                     if (ms > 0 && ms < 1000) {  // longer gaps are alt-tab or loading, not frames
                         List<double> l; if (!chains.TryGetValue(chain, out l)) { l = new List<double>(); chains[chain] = l; }
                         l.Add(ms);
+                        List<long> w; if (!ends.TryGetValue(chain, out w)) { w = new List<long>(); ends[chain] = w; }
+                        w.Add(ts); presenter[chain] = Marshal.ReadInt32(rec, 8);
                     } else interrupted.Add(chain);
                 }
                 lastTs[chain] = ts;
@@ -98,9 +104,11 @@ class FrameCapture : IDisposable {
         } catch { }
     }
 
+    long from;
     public void BeginRecording() {
         lock (sync) {
-            chains.Clear();
+            from = Stopwatch.GetTimestamp();
+            chains.Clear(); ends.Clear(); presenter.Clear();
             lastTs.Clear();
             interrupted.Clear();
         }
@@ -112,6 +120,26 @@ class FrameCapture : IDisposable {
             var best = chains.OrderByDescending(entry => entry.Value.Count).FirstOrDefault();
             gap = best.Value != null && interrupted.Contains(best.Key);
             return best.Value == null ? new List<double>() : new List<double>(best.Value);
+        }
+    }
+
+    // The same frames with the moment each one was presented and the thread that did it.
+    public List<double> Frames(out List<long> at, out int thread) {
+        lock (sync) {
+            var best = chains.OrderByDescending(entry => entry.Value.Count).FirstOrDefault();
+            at = new List<long>(); thread = 0; if (best.Value == null) return new List<double>();
+            at.AddRange(ends[best.Key]); thread = presenter[best.Key]; return new List<double>(best.Value);
+        }
+    }
+
+    // Frames that took more than so many times the usual one: start and end of each, in order. Last: the newest frame that is known.
+    public List<long[]> LongOnes(double times, out long last) {
+        lock (sync) {
+            List<long[]> r = new List<long[]>(); last = 0;
+            var best = chains.OrderByDescending(entry => entry.Value.Count).FirstOrDefault(); if (best.Value == null || best.Value.Count < 20) return r;
+            List<double> f = best.Value, s = new List<double>(f); s.Sort(); double limit = s[s.Count / 2] * times; List<long> w = ends[best.Key]; last = w[w.Count - 1];
+            for (int i = 0; i < f.Count; i++) if (f[i] > limit) r.Add(new long[] { w[i] - (long)(f[i] * Stopwatch.Frequency / 1000), w[i] });
+            return r;
         }
     }
 

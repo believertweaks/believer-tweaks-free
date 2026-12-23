@@ -87,12 +87,7 @@ partial class MainForm {
                 else SetStatus("Opened the driver download page. Install it, then press Check again.");
                 return;
             case "gpu":
-                if (!Edition.IsFree && Tweaks.All.Any(x => x.Id == "gpupref")) { if (ApplyTweakById("gpupref")) RunCheck(); return; }
-                Info("Run Fortnite on the graphics card",
-                    "1. Open Windows Settings > System > Display > Graphics.\r\n2. Add desktop app (Browse) and pick:\r\n   " + (Sys.FnExe() ?? "FortniteClient-Win64-Shipping.exe") +
-                    "\r\n3. Click Fortnite in the list > Options > High performance > Save.\r\n\r\nBelieverTweaks Pro can set this for you in one click (GPU choice tweak).");
-                return;
-            case "plan": if (ApplyTweakById("power")) RunCheck(); return;
+            case "plan": if (ApplyTweakById(f.Id == "gpu" ? "gpupref" : "power")) RunCheck(); return;
             case "disk": GoTo(Array.IndexOf(navKeys, "clean")); return;
             case "ram":
                 Info("Turn on XMP / EXPO",
@@ -118,6 +113,7 @@ partial class MainForm {
         if (t.IsOn()) { SetStatus(t.Title + " is already on."); return true; }
         if (!CanApply(t)) { NeedPro("Applying tweaks"); return false; }
         if (Settings.ReadOnly) { SetStatus("Read-only mode is on: turn it off in Settings to apply fixes."); return false; }
+        if (!ConfirmUse(t)) { SetStatus("Not changed: " + t.Title + "."); return false; }
         try { MakeRestore(); t.Enable(); SetStatus("Enabled: " + t.Title + (t.Reboot ? " (reboot required)" : "")); }
         catch (Exception ex) { SetStatus("Error: " + t.Title + " — " + ex.Message); return false; }
         RefreshToggles(); return true;

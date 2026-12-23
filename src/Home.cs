@@ -24,7 +24,7 @@ partial class MainForm {
         Label bn = Lbl(b, "You review every change first", Theme.Small, Theme.Dim, 742 - 230, 52, 233, 18); bn.TextAlign = ContentAlignment.MiddleRight;
 
         HomeQuick(p, 0, "backups", "Undo", Theme.Ice, "backups"); HomeQuick(p, 1, "check", "Open", Theme.Ice, "check");
-        HomeQuick(p, 2, "help", "Open Discord", Theme.Accent, null); hqVal[2].Text = "Need help?"; hqSub[2].Text = "Ask us and other players";
+        HomeQuick(p, 2, "help", "Open Discord", Theme.Accent, null); UpdateHelpCard();
         BuildHomeMonitor(p); BuildHomeGame(p);
 
         HomeCaption(p, "OPTIMIZATIONS", HomeList - 25, Edition.IsFree ? "tweaks" : "fps", "All tweaks");
@@ -44,8 +44,14 @@ partial class MainForm {
         RoundPanel rl = homeResL = HomeResult(p, 24 + 365 + 12, cb + 42, "latency", "Your latency", lc, hlVal, out hlSub, out hlNote);
         HomeClick(rb, "bench");
         HomeClick(rl, Edition.IsFree ? "pro" : "latency");
-        p.AutoScrollMinSize = new Size(0, cb + 42 + 152 + 14);
+        AddAimCard(p, cb + 42 + 152 + 12);
+        HomeTail(cb);
         RefreshHomeResults();
+    }
+    // What follows the coach moves with it (Checklist.cs): the last results and the Believer Aim card. b: the bottom of the coach.
+    void HomeTail(int b) {
+        homeResCap.Top = b + 18; homeResB.Top = b + 42; homeResL.Top = b + 42; homeAim.Top = b + 42 + 152 + 12;
+        homeP.AutoScrollMinSize = new Size(0, b + 42 + 152 + 12 + 76 + 14);
     }
     Panel homeP; CapsLabel homeResCap; RoundPanel homeResB, homeResL;
 
@@ -59,7 +65,7 @@ partial class MainForm {
         hqVal[n] = Lbl(c, "\u2014", Theme.Big, Theme.Text, 14, 53, TileW - 28, 30); hqVal[n].AutoEllipsis = true; Fluid.Set(hqVal[n], "W");
         hqSub[n] = Lbl(c, "", Theme.Small, Theme.Dim, 15, 84, TileW - 29, 18); hqSub[n].AutoEllipsis = true; Fluid.Set(hqSub[n], "W");
         if (key != null) { HomeClick(c, key); return; }
-        c.Cursor = Cursors.Hand; c.Click += delegate { OpenInvite(); }; foreach (Control ch in c.Controls) { ch.Cursor = Cursors.Hand; ch.Click += delegate { OpenInvite(); }; }
+        c.Cursor = Cursors.Hand; c.Click += delegate { HelpCardClick(); }; foreach (Control ch in c.Controls) { ch.Cursor = Cursors.Hand; ch.Click += delegate { HelpCardClick(); }; }
     }
     void UpdateHomeQuick() {
         if (hqVal[2] == null) return;
@@ -69,6 +75,7 @@ partial class MainForm {
         hqVal[1].Text = pcProblems < 0 ? "Checking..." : pcProblems == 0 ? "No problems" : pcProblems == 1 ? "1 problem" : pcProblems.ToString(CultureInfo.InvariantCulture) + " problems";
         hqSub[1].Text = pcProblems < 0 ? "PC Check is reading your PC" : pcProblems == 0 ? "PC Check found nothing" : first != null ? first.Title : "Open PC Check to fix them";
         Color c = pcProblems > 0 ? Theme.Warn : pcProblems == 0 ? Theme.Good : Theme.Ice; hqIcon[1].Tint = c; hqGo[1].Tint = c; hqGo[1].Text = pcProblems > 0 ? "Fix it" : "Open"; hqIcon[1].Invalidate(); hqGo[1].Invalidate();
+        UpdateHelpCard(); UpdateAimCard();
     }
 
     // ---- live load: one part at a time, the last minute
@@ -191,13 +198,13 @@ partial class MainForm {
     // Reads the saved results again (cheap: a small file and two settings).
     void RefreshHomeResults() {
         if (hbSub == null) return;
-        List<BenchRun> runs = BenchLoad();
+        List<BenchRun> runs = BenchLoad(); if (runs.Count > 0) { string of = runs[runs.Count - 1].Game; runs = runs.Where(x => x.Game == of).ToList(); }  // the game of the last run
         if (runs.Count == 0) {
             hbSub.Text = "No benchmark yet"; for (int i = 0; i < 3; i++) hbVal[i].Text = "—";
-            hbNote.Text = "Run one in Fortnite to see your real FPS"; hbNote.ForeColor = Theme.Dim;
+            hbNote.Text = "Run one in your game to see your real FPS"; hbNote.ForeColor = Theme.Dim;
         } else {
             BenchRun r = runs[runs.Count - 1], f = runs[0];
-            hbSub.Text = "Benchmark, " + r.When.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
+            hbSub.Text = (PlayGame.IsFn(r.Game) ? "Benchmark, " : r.GameName + ", ") + r.When.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
             hbVal[0].Text = Math.Round(r.Fps).ToString(CultureInfo.InvariantCulture);
             hbVal[1].Text = Math.Round(r.Low1).ToString(CultureInfo.InvariantCulture);
             hbVal[2].Text = r.Stutters.ToString(CultureInfo.InvariantCulture);

@@ -45,7 +45,7 @@ class PcParts {
         return r;
     }
     // Some BIOSes report the clock, half of the number on the box.
-    public static int Mts(int type, int cfg) { return (type == 26 && cfg > 0 && cfg < 1800) || (type == 34 && cfg > 0 && cfg < 3000) ? cfg * 2 : cfg; }
+    public static int Mts(int type, int cfg) { return (type == 26 && cfg > 0 && cfg <= 1800) || (type == 34 && cfg > 0 && cfg < 3000) ? cfg * 2 : cfg; }
     // The size as printed on the drive: 1000204886016 -> "1 TB", 512110190592 -> "512 GB"
     public static string DriveSize(double bytes) {
         double gb = bytes / 1e9; if (gb < 1) return "";

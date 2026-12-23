@@ -13,7 +13,15 @@ partial class MainForm {
     Panel cleanPage; MeterBar cleanBar; int cleanTop; Label cleanHead, cleanLine; Button cleanGo; bool cleanBusy, cleanScanned;
 
     void BuildClean() {
-        Panel p = NewPage("Cleanup", "Free up disk space. Check the sizes, then clean."); cleanPage = p;
+        Panel p = NewPage("Cleanup", "Free up disk space. Check the sizes, then clean."); cleanPage = p; clean = Places();
+        Banner h = p.Controls.OfType<Banner>().First(); h.Room(330); cleanTop = MeterLine(p, 84, out cleanBar, out cleanHead, out cleanLine) + 18; cleanHead.Text = "Calculating sizes...";
+        Btn(h, "Check again", false, 742 - 180 - 10 - 120, 14, 120, delegate { ScanClean(); }).Height = 40;
+        cleanGo = Btn(h, "Clean selected", true, 742 - 180, 14, 180, delegate { DoClean(); }); cleanGo.Height = 40;
+    }
+
+    // The places that can be cleaned, for this page and for the console utility (utility\Utility.cs).
+    internal static List<CleanItem> Places() {
+        List<CleanItem> clean = new List<CleanItem>();
         string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         clean.Add(new CleanItem("User temp files", true, new string[] { Path.GetTempPath() }));
         clean.Add(new CleanItem("Windows temp files", true, new string[] { Path.Combine(win, "Temp") }));
@@ -28,10 +36,8 @@ partial class MainForm {
         try { string fp = Path.Combine(la, @"Mozilla\Firefox\Profiles"); if (Directory.Exists(fp)) foreach (string d in Directory.GetDirectories(fp)) ff.Add(Path.Combine(d, "cache2")); } catch { }
         clean.Add(new CleanItem("Firefox cache (not passwords or history)", false, ff.ToArray()));
         clean.Add(new CleanItem("Discord cache (you stay signed in)", false, new string[] { Path.Combine(ro, @"discord\Cache"), Path.Combine(ro, @"discord\Code Cache"), Path.Combine(ro, @"discord\GPUCache") }));
-        clean.Add(new CleanItem("GPU shader cache (the first game launch after cleaning may stutter)", false, new string[] { Path.Combine(la, "D3DSCache"), Path.Combine(la, @"NVIDIA\DXCache"), Path.Combine(la, @"NVIDIA\GLCache") }));
-        Banner h = p.Controls.OfType<Banner>().First(); h.Room(330); cleanTop = MeterLine(p, 84, out cleanBar, out cleanHead, out cleanLine) + 18; cleanHead.Text = "Calculating sizes...";
-        Btn(h, "Check again", false, 742 - 180 - 10 - 120, 14, 120, delegate { ScanClean(); }).Height = 40;
-        cleanGo = Btn(h, "Clean selected", true, 742 - 180, 14, 180, delegate { DoClean(); }); cleanGo.Height = 40;
+        clean.Add(new CleanItem("GPU shader cache (the first game launch after cleaning may stutter)", false, FnUpdate.ShaderPlaces(la).ToArray()));
+        return clean;
     }
 
     void ScanClean() { ScanClean(null); }
@@ -76,7 +82,7 @@ partial class MainForm {
         cleanGo.Enabled = sel > 0; cleanBar.Share(sel, all);
     }
 
-    static long CleanOne(CleanItem ci) {
+    internal static long CleanOne(CleanItem ci) {
         long n = 0; bool ran = ci.Svc != null && Sys.Run("sc.exe", "query " + ci.Svc).Contains("RUNNING");  // put back as it was: a stopped service stays stopped
         if (ran) Sys.Run("net", "stop " + ci.Svc + " /y");
         try { foreach (string pth in ci.Paths) n += Sys.DeleteContents(pth); } finally { if (ran) Sys.Run("net", "start " + ci.Svc); }

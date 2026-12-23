@@ -12,6 +12,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -25,7 +26,8 @@ class XItem {
 
 class XResult {
     public List<XItem> Items = new List<XItem>();
-    public int Passed, Score = 100; public bool LatDone, PingDone, AppsDone, RecDone, CheckDone;
+    public int Passed, Score = 100, On = -1;  // On: settings switched on with this app (-1 = not known)
+    public bool LatDone, PingDone, AppsDone, RecDone, CheckDone;
     // Items holds only what is worth showing (the checks that passed are counted in Passed): the costly ones first.
     public List<XItem> Problems { get { return Items.Where(i => i.Level > Finding.Ok).OrderByDescending(i => i.Cost).ThenByDescending(i => i.Level).ToList(); } }
 }
@@ -99,6 +101,45 @@ static class XRay {
         return r;
     }
 
+    // ------------------------------------------------------------ the result as text, for a post in our help forum
+    public const int ReportMax = 1900;  // one Discord message holds 2000 characters
+    // The word in square brackets before a finding. The answers of our support go by it.
+    public static string Code(XItem i) { return i.Id.StartsWith("check_") ? i.Id.Substring(6) : i.Id.StartsWith("app_") ? "app" : i.Id; }
+    // What was found, the parts and the version. No account, no names of this PC or its user, no addresses, no files.
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr dc, int what);
+    // Size of text and windows in percent, as set in Windows. The app is told a smaller screen then: the real width (118) against that one (8).
+    public static int Scale() {
+        try { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) { IntPtr dc = g.GetHdc(); try { int told = GetDeviceCaps(dc, 8), real = GetDeviceCaps(dc, 118); return told > 0 && real >= told ? (int)Math.Round(real * 100.0 / told) : 0; } finally { g.ReleaseHdc(dc); } } } catch (System.ComponentModel.Win32Exception) { return 0; }
+    }
+    public static string Report(XResult r, Hw hw, string plan, int build, int scale = 0) {
+        StringBuilder sb = new StringBuilder("Believer Tweaks " + AppInfo.Version + " " + plan + ", X-Ray report\r\n");
+        if (hw != null && hw.Known) {
+            sb.Append(hw.Os + (build > 0 ? " (build " + build + ")" : "") + ", " + (hw.Laptop ? "laptop" : "desktop") + "\r\n");
+            sb.Append("CPU: " + hw.Cpu + "\r\nGraphics: " + hw.Gpu + "\r\n");
+            sb.Append("Memory: " + hw.RamGb + " GB, system disk: " + hw.Disk + (hw.Hz > 0 ? ", monitor: " + hw.Hz + " Hz" : "") + (scale > 0 ? ", display scale: " + scale + "%" : "") + "\r\n");
+        }
+        sb.Append("Setup score: " + r.Score + " of 100, " + r.Passed + (r.Passed == 1 ? " check passed" : " checks passed") + "\r\n");
+        if (r.On >= 0) sb.Append("Switched on with this app: " + r.On + "\r\n");
+        List<string> late = new List<string>();
+        if (!r.CheckDone) late.Add("PC setup"); if (!r.LatDone) late.Add("CPU stalls"); if (!r.PingDone) late.Add("router"); if (!r.AppsDone) late.Add("background apps"); if (!r.RecDone) late.Add("settings");
+        if (late.Count > 0) sb.Append("Not finished: " + string.Join(", ", late.ToArray()) + "\r\n");
+        List<XItem> all = r.Problems.Where(i => i.Id != "settings_more").ToList(); int left = all.Count, room = ReportMax - 40;
+        foreach (XItem i in all) {  // the costly ones first; when it gets long, only their titles
+            string head = "\r\n[" + Code(i) + "] " + i.Title + "\r\n", add = head + i.Fact + "\r\n";
+            if (sb.Length + add.Length > room) add = head;
+            if (sb.Length + add.Length > room) break;
+            sb.Append(add); left--;
+        }
+        if (left > 0) sb.Append("\r\n+" + left + " more in PC Check\r\n");
+        if (all.Count == 0) sb.Append("\r\nNothing to fix was found.\r\n");
+        return sb.ToString();
+    }
+    // Settings the undo list knows and that are on now.
+    static int SwitchedOn() {
+        HashSet<string> mine = new HashSet<string>(Journal.All().Where(e => e.State == "ok" || e.State == "drifted").Select(e => e.Tweak));
+        return Tweaks.Everything.Count(t => mine.Contains(t.Id) && t.IsOn());
+    }
+
     static string Friendly(string proc) {
         string[,] names = { { "chrome", "Chrome" }, { "msedge", "Edge" }, { "firefox", "Firefox" }, { "opera", "Opera" }, { "brave", "Brave" }, { "discord", "Discord" },
             { "steam", "Steam" }, { "steamwebhelper", "Steam" }, { "epicgameslauncher", "Epic Games Launcher" }, { "msmpeng", "Microsoft Defender" },
@@ -164,7 +205,7 @@ static class XRay {
         canOn = 0; paid = 0; Stopwatch sw = Stopwatch.StartNew();
         foreach (Tweak t in Catalog.Items) {
             if (sw.ElapsedMilliseconds > 6000) break;  // a slow check must not hold the screen
-            if (!t.Rec || t.Hidden || t.Risk != null || t.Cat == "apps" || t.IsOn()) continue;
+            if (!t.Rec || t.Hidden || t.Risk != null || t.Cat == "apps" || t.IsOn() || InUse.Quick(t)) continue;
             string why; try { why = t.WhyNot(); } catch { why = "?"; }
             if (why != null) continue;
             if (MainForm.CanApply(t)) canOn++; else paid++;
@@ -192,6 +233,7 @@ static class XRay {
         });
         Thread tRec = new Thread(delegate() {
             try { int c, p; CountSettings(out c, out p); foreach (XItem s in FromSettings(c, p, free)) lock (l) { if (s.Level > Finding.Ok) x.Items.Add(s); else x.Passed++; } } catch { }
+            try { int on = SwitchedOn(); lock (l) x.On = on; } catch { }
             lock (l) x.RecDone = true; done("settings");
         });
         foreach (Thread t in new[] { tCheck, tApps, tPing, tRec }) { t.IsBackground = true; t.Start(); }
@@ -207,7 +249,7 @@ static class XRay {
 
     // --shots and the self-test: a typical result, without measuring anything.
     public static XResult Sample(bool free) {
-        XResult x = new XResult(); x.Passed = 7; x.CheckDone = x.AppsDone = x.PingDone = x.RecDone = x.LatDone = true;
+        XResult x = new XResult(); x.Passed = 7; x.On = free ? 9 : 24; x.CheckDone = x.AppsDone = x.PingDone = x.RecDone = x.LatDone = true;
         Finding hz = new Finding("hz", Finding.Bad, "Monitor below its refresh rate", "Display 1 runs at 60 Hz, but it supports 165 Hz at 2560 x 1440. Windows often leaves new monitors at 60 Hz: you see fewer frames than your PC makes.");
         hz.Action = "Set 165 Hz"; x.Items.Add(FromCheck(hz));
         x.Items.Add(FromCheck(new Finding("ram", Finding.Warn, "Memory below its rated speed", "Your memory runs at 2133 MT/s, but it is made for 3600 MT/s. Switch on XMP or EXPO in the BIOS.")));
@@ -220,7 +262,7 @@ static class XRay {
 }
 
 partial class MainForm {
-    Panel xr, xrBody; Gauge xrGauge; Label xrWord, xrSum; Label[] xrStep = new Label[5]; XResult xrLast; bool xrBusy;
+    Panel xr, xrBody; Chip xrCopy; Gauge xrGauge; Label xrWord, xrSum; Label[] xrStep = new Label[5]; XResult xrLast; bool xrBusy;
     static readonly string[] XrStepKeys = { "check", "latency", "router", "apps", "settings" };
     static readonly string[] XrStepNames = { "PC setup: monitor, driver, memory, disk, power", "CPU stalls: a 5-second test on one core",
         "Connection to the router: 20 pings", "Background apps: CPU use for 3 seconds", "Settings: recommended ones still off" };
@@ -238,7 +280,7 @@ partial class MainForm {
             Label fl = Lbl(lg, "BT", Theme.Bold, Theme.OnAccent, 0, 8, 36, 20); fl.TextAlign = ContentAlignment.MiddleCenter; fl.BackColor = Theme.Accent;
             Lbl(xr, "X-Ray of this PC", Theme.Head, Theme.Text, (WinW - 760) / 2 + 44, 34, 400, 26);
             Label ro = Lbl(xr, "Only reads. Nothing on this PC changes.", Theme.Small, Theme.Dim, (WinW - 760) / 2 + 360, 38, 400, 20); ro.TextAlign = ContentAlignment.MiddleRight;
-            xrBody = new Panel(); xrBody.SetBounds((WinW - 760) / 2, 90, 760, 590); xrBody.BackColor = Theme.Bg; xr.Controls.Add(xrBody);
+            xrBody = new LowPanel(); xrBody.SetBounds((WinW - 760) / 2, LowPanel.TopY, 760, LowPanel.Full); xr.Controls.Add(xrBody);
         }
         LayOverlays(ClientSize.Width, ClientSize.Height); xr.Visible = true; xr.BringToFront();
         XrBuild();
@@ -265,7 +307,10 @@ partial class MainForm {
             Lbl(st, XrStepNames[i], Theme.Body, Theme.Text, 20, 40 + i * 32, 380, 22);
             xrStep[i] = Lbl(st, "...", Theme.Small, Theme.Dim, 400, 42 + i * 32, 76, 20); xrStep[i].TextAlign = ContentAlignment.MiddleRight;
         }
-        xrSum = Lbl(st, "About ten seconds.", Theme.Small, Theme.Dim, 20, 202, 456, 22);
+        xrSum = Lbl(st, "About ten seconds.", Theme.Small, Theme.Dim, 20, 202, 330, 22);
+        xrCopy = new Chip("Copy report", Theme.Ice, false); xrCopy.Location = new Point(476 - xrCopy.Width, 197); xrCopy.Visible = false; st.Controls.Add(xrCopy); xrCopy.BringToFront();
+        xrCopy.AccessibleName = "Copy the X-Ray report as text"; xrCopy.Click += delegate { XrCopyReport(); };
+        new ToolTip().SetToolTip(xrCopy, "For a help post on our Discord: what was found, your parts and the app version.\r\nYour account and your files are not in it.");
         RoundPanel list = Card(0, 246, 760, 278); list.Name = "xrList"; xrBody.Controls.Add(list);
         Lbl(list, "WHAT TO FIX FIRST", Theme.Caps, Theme.Dim, 20, 14, 300, 16);
         Btn(xrBody, "Skip", false, 0, 541, 190, delegate { XrClose(null); });
@@ -284,7 +329,7 @@ partial class MainForm {
         xrGauge.Val = r.Score; xrWord.Text = XRay.Word(r.Score);
         List<XItem> probs = r.Problems;
         int fixable = probs.Count(p => p.Cost > 0);
-        xrSum.Text = (fixable == 0 ? "Nothing to fix" : fixable == 1 ? "1 thing to fix" : fixable + " things to fix") + ", " + r.Passed + (r.Passed == 1 ? " check passed" : " checks passed");
+        xrSum.Text = (fixable == 0 ? "Nothing to fix" : fixable == 1 ? "1 thing to fix" : fixable + " things to fix") + ", " + r.Passed + (r.Passed == 1 ? " check passed" : " checks passed"); xrCopy.Visible = true;
         Control list = xrBody.Controls["xrList"]; if (list == null) return;
         if (probs.Count == 0) { Lbl(list, "This PC is set up well. Run a benchmark to know your FPS and 1% lows.", Theme.Body, Theme.Text, 20, 44, 700, 24); return; }
         // the costly findings first; what a higher plan adds always gets the last row
@@ -297,6 +342,12 @@ partial class MainForm {
             Chip more = new Chip("+" + (probs.Count - rows.Count) + " more in PC Check", Theme.Ice, true); more.Location = new Point(740 - more.Width, 10);
             more.Click += delegate { XrClose("check"); }; list.Controls.Add(more); more.BringToFront();
         }
+    }
+
+    void XrCopyReport() {
+        if (xrLast == null) return;
+        try { Clipboard.SetText(XRay.Report(xrLast, hw, License.TierName, Sys.WinBuild(), XRay.Scale())); xrSum.Text = "Copied. Paste it with Ctrl + V."; }
+        catch (System.Runtime.InteropServices.ExternalException) { xrSum.Text = "Another program holds the clipboard. Try again."; }
     }
 
     void XrRow(Control list, XItem p, int y) {

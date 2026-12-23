@@ -115,7 +115,7 @@ partial class MainForm {
         for (int i = 0; i < navKeys.Length; i++) { int ix = i; r.Add(new SearchHit { Title = navNames[i], Where = "Page", Icon = navKeys[i], Words = navKeys[i], Go = delegate { GoTo(ix); } }); }
         foreach (SearchHit t in ToolHits()) r.Add(t);
         foreach (Tweak t in Tweaks.Everything) {
-            if (t.Hidden) continue;
+            if (t.Hidden || t.Id.StartsWith("irq_")) continue;  // those two belong to the interrupt map
             if (t.Cat != null && libScanned && !libAvail.Contains(t.Id)) continue;  // cannot change on this PC
             string where = t.Cat != null ? "Tweak Library, " + Catalog.Cat(t.Cat).Title : TweakPage(t.Id);
             r.Add(new SearchHit { Title = t.Title, Where = where, Words = t.Desc ?? "", Icon = TweakIcon(t), Tint = TweakTint(t), T = t });
@@ -133,7 +133,7 @@ partial class MainForm {
     IEnumerable<SearchHit> ToolHits() {
         List<SearchHit> r = new List<SearchHit>();
         r.Add(new SearchHit { Title = "Optimize now", Where = "Action", Icon = "boost", Words = "one click apply recommended profile", Go = delegate { GoTo(0); OptimizeNow(); } });
-        r.Add(new SearchHit { Title = "Revert all changes", Where = "Action", Icon = "backups", Words = "undo reset restore", Go = delegate { RevertAll(); } });
+        r.Add(new SearchHit { Title = "Revert everything", Where = "Action", Icon = "backups", Words = "undo reset restore all changes", Go = delegate { RevertAll(); } });
         foreach (FixItem x in fixes) { FixItem f = x; r.Add(new SearchHit { Title = f.Title, Where = "Fix", Icon = f.Icon, Words = f.Sub + " repair broken", Go = delegate { GoTo(Array.IndexOf(navKeys, "fixes")); ScrollTo(fixCard); } }); }
         r.Add(ToolHit("Leftovers of other tweak tools", "fixes", "check", "bcdedit hpet useplatformclock testsigning page file disabled services optimizer", delegate { return loCard; }));
         r.Add(ToolHit("Start with Windows", "settings", "settings", "autostart tray minimize sign in close", delegate { return null; }));

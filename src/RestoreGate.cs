@@ -47,7 +47,7 @@ static class RestoreGate {
                     if (journal && (row[2].Length == 0 || row[3].Length == 0 || row[6].Length == 0))
                         throw new InvalidDataException("Incomplete journal entry.");
                     if (journal && row[6] == "pending")
-                        throw new InvalidDataException("Review unfinished changes on the Undo page first.");
+                        throw new InvalidDataException("An earlier change was cut short. Close the app completely and start it again: it finishes that change first.");
                 }
             }
         } catch (FileNotFoundException) {

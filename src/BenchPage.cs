@@ -1,4 +1,4 @@
-﻿// Benchmark: real FPS in Fortnite, before and after changes. Frame times come from FrameCapture (Windows DXGI events),
+﻿// Benchmark: real FPS in Fortnite or another game (PlayGames.cs), before and after changes. Frame times come from FrameCapture (Windows DXGI events),
 // so nothing touches the game. A run = 10 s countdown to switch to the game, then 30/60/120 s of recording with a sound
 // at the start and the end. Results (average FPS, 1 % and 0.1 % lows, stutters) are kept in a history and compared
 // with the first run, which is the baseline.
@@ -14,16 +14,17 @@ using System.Windows.Forms;
 
 partial class MainForm {
     const string FnProcess = "FortniteClient-Win64-Shipping";
-    FrameCapture bench; Timer benchTimer; int benchPhase; DateTime benchT0; int benchSecs = 60; Process benchProc;
+    FrameCapture bench; Timer benchTimer; int benchPhase; DateTime benchT0, benchSeen; int benchSecs = 60, benchPid; string benchProcName;
+    ComboBox benchGame; List<PlayGame> benchGames; PlayGame play = PlayGame.Fortnite; bool benchFilling; Label benchScene;  // the game the page shows and measures
     Label benchStatus, benchBig, benchBigCap; Button benchBtn; ComboBox benchDur; MiniBar benchBar;
     Label[] bVal = new Label[4], bDelta = new Label[4]; FrameChart benchChart; RoundPanel benchHist; Panel benchPage; Label benchLegend;
 
-    internal class BenchRun { public string Profile; public DateTime When; public double Fps, Low1, Low01, P99; public int Stutters, Frames, TweaksOn, Secs; }
+    internal class BenchRun { public string Profile, Game = "", GameName = ""; public DateTime When; public double Fps, Low1, Low01, P99; public int Stutters, Frames, TweaksOn, Secs; }
     static string BenchFile { get { return Path.Combine(Store.Dir, "benchmark.csv"); } }
     static string BenchFramesFile { get { return Path.Combine(Store.Dir, "benchmark_last.txt"); } }
     // 3.3.3: the frames of the last run of each set of settings and length (for the before/after chart), and which tweaks
     // each set of settings had on (for the measured result on each tweak card). Only hashes and tweak ids, nothing personal.
-    internal static string BenchFramesFor(string profile, int secs) { return profile == null || profile.Length < 16 ? "" : Path.Combine(Store.Dir, "bench_frames_" + profile.Substring(0, 16) + "_" + secs + ".txt"); }
+    internal static string BenchFramesFor(string profile, int secs, string game) { return profile == null || profile.Length < 16 ? "" : Path.Combine(Store.Dir, "bench_frames_" + profile.Substring(0, 16) + "_" + secs + (PlayGame.IsFn(game) ? "" : "_" + game) + ".txt"); }
     internal static string BenchIdsFile { get { return Path.Combine(Store.Dir, "benchmark_ids.txt"); } }
     internal static Dictionary<string, HashSet<string>> BenchIdsLoad() {
         Dictionary<string, HashSet<string>> d = new Dictionary<string, HashSet<string>>();
@@ -41,10 +42,10 @@ partial class MainForm {
         Directory.CreateDirectory(Store.Dir);
         File.AppendAllText(BenchIdsFile, profile + " " + string.Join(" ", ids.Where(x => x.IndexOf(' ') < 0).ToArray()) + "\r\n");
     }
-    static void BenchFramesSave(string profile, int secs, List<double> frames) {
+    static void BenchFramesSave(string profile, int secs, string game, List<double> frames) {
         string text = string.Join(",", frames.Select(x => x.ToString("0.###", Inv)).ToArray());
         File.WriteAllText(BenchFramesFile, text);
-        string f = BenchFramesFor(profile, secs); if (f.Length == 0) return;
+        string f = BenchFramesFor(profile, secs, game); if (f.Length == 0) return;
         File.WriteAllText(f, text);
         try {  // keep the newest 12
             foreach (FileInfo old in new DirectoryInfo(Store.Dir).GetFiles("bench_frames_*.txt").OrderByDescending(x => x.LastWriteTimeUtc).Skip(12)) old.Delete();
@@ -52,7 +53,8 @@ partial class MainForm {
     }
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    static List<BenchRun> BenchLoad() {
+    // The last two columns are the game and its name. Rows without them are Fortnite: there was no choice before.
+    internal static List<BenchRun> BenchLoad() {
         List<BenchRun> r = new List<BenchRun>();
         try {
             if (!File.Exists(BenchFile)) return r;
@@ -62,14 +64,15 @@ partial class MainForm {
                 b.When = DateTime.ParseExact(p[0], "s", Inv); b.Fps = double.Parse(p[1], Inv); b.Low1 = double.Parse(p[2], Inv); b.Low01 = double.Parse(p[3], Inv);
                 b.P99 = double.Parse(p[4], Inv); b.Stutters = int.Parse(p[5]); b.Frames = int.Parse(p[6]); b.TweaksOn = int.Parse(p[7]); b.Secs = int.Parse(p[8]);
                 if (p.Length >= 10 && System.Text.RegularExpressions.Regex.IsMatch(p[9], "^[0-9A-F]{64}$")) b.Profile = p[9];
+                if (p.Length >= 12) { b.Game = p[10]; b.GameName = p[11]; }
                 r.Add(b);
             }
         } catch { }
         return r;
     }
-    static void BenchAdd(BenchRun b) {
+    internal static void BenchAdd(BenchRun b) {
         Directory.CreateDirectory(Store.Dir);
-        File.AppendAllText(BenchFile, string.Format(Inv, "{0:s},{1:0.0},{2:0.0},{3:0.0},{4:0.00},{5},{6},{7},{8},{9}\r\n", b.When, b.Fps, b.Low1, b.Low01, b.P99, b.Stutters, b.Frames, b.TweaksOn, b.Secs, b.Profile));
+        File.AppendAllText(BenchFile, string.Format(Inv, "{0:s},{1:0.0},{2:0.0},{3:0.0},{4:0.00},{5},{6},{7},{8},{9}{10}\r\n", b.When, b.Fps, b.Low1, b.Low01, b.P99, b.Stutters, b.Frames, b.TweaksOn, b.Secs, b.Profile, PlayGame.IsFn(b.Game) ? "" : "," + b.Game + "," + b.GameName));
     }
     static List<double> BenchLoadFrames() { return BenchLoadFrames(BenchFramesFile); }
     static List<double> BenchLoadFrames(string file) {
@@ -84,34 +87,37 @@ partial class MainForm {
     }
 
     // Older rows have no profile identity. Keep them in history only.
-    static List<BenchRun> Comparable(List<BenchRun> runs) {
+    internal static List<BenchRun> Comparable(List<BenchRun> runs) {
         BenchRun last = runs.LastOrDefault();
         if (last == null || last.Profile == null) return new List<BenchRun>();
-        return runs.Where(r => r.Profile != null && r.Secs == last.Secs).ToList();
+        return runs.Where(r => r.Profile != null && r.Secs == last.Secs && r.Game == last.Game).ToList();
     }
 
 void BuildBench() {
-        Panel p = NewPage("Benchmark", "Your real FPS in Fortnite, before and after tweaks.");
+        Panel p = NewPage("Benchmark", "Your real FPS in your game, before and after tweaks.");
         benchPage = p;
-        RoundPanel h = Card(24, 92, 742, 166); h.Hero = true; h.Tint = Tints.Page("bench"); p.Controls.Add(h);
+        RoundPanel h = Card(24, 92, 742, 194); h.Hero = true; const int low = 28;  // low: how far the rest moved down for the choice of a game
+        h.Tint = Tints.Page("bench"); p.Controls.Add(h);
         IconBox ib = new IconBox("bench"); ib.Tint = Theme.Ice; ib.BackColor = Color.Transparent; ib.SetBounds(22, 22, 48, 48); h.Controls.Add(ib);
         Lbl(h, "Measure your FPS", new Font(Theme.Title.FontFamily, 16.5f, FontStyle.Regular), Theme.Text, 84, 18, 470, 32);
-        Lbl(h, "Open the same replay or Creative island each time, press Start and switch to the game. A sound marks the start and the end.", Theme.Small, Theme.Dim, 86, 52, 440, 36);
-        benchDur = Combo(h, 84, 116, 110, new string[] { "30 s", "60 s", "120 s" }); benchDur.SelectedIndex = 1;
-        benchBtn = Btn(h, "Start", true, 204, 112, 140, delegate { BenchClick(); }); benchBtn.Height = 38;
-        benchStatus = Lbl(h, "Fortnite must be running.", Theme.Small, Theme.Dim, 356, 122, 230, 18);
-        benchBar = new MiniBar(); benchBar.SetBounds(86, 156, 258, 4); benchBar.Fill = Theme.Good; benchBar.Visible = false; h.Controls.Add(benchBar);
+        benchScene = Lbl(h, "", Theme.Small, Theme.Dim, 86, 52, 440, 36);
+        benchGame = Combo(h, 84, 108, 180, new string[] { play.Name }); benchGame.AccessibleName = "Game to measure";
+        benchDur = Combo(h, 274, 108, 92, new string[] { "30 s", "60 s", "120 s" }); benchDur.SelectedIndex = 1; benchDur.AccessibleName = "Length of a run";
+        benchBtn = Btn(h, "Start", true, 376, 104, 130, delegate { BenchClick(); }); benchBtn.Height = 38; foreach (Control x in new Control[] { benchGame, benchDur, benchBtn }) Fluid.Set(x, "L");  // the three stay together in a wide window
+        benchStatus = Lbl(h, "", Theme.Small, Theme.Dim, 86, 152, 440, 18);
+        benchBar = new MiniBar(); benchBar.SetBounds(86, 178, 418, 4); benchBar.Fill = Theme.Good; benchBar.Visible = false; h.Controls.Add(benchBar);
         benchBig = Lbl(h, "—", Theme.Huge, Theme.Text, 560, 26, 160, 54); benchBig.TextAlign = ContentAlignment.MiddleRight;
         benchBigCap = Lbl(h, "AVERAGE FPS", Theme.Caps, Theme.Dim, 560, 82, 160, 16); benchBigCap.TextAlign = ContentAlignment.MiddleRight;
 
         string[] cap = { "AVERAGE FPS", "1% LOW", "0.1% LOW", "STUTTERS" };
         for (int i = 0; i < 4; i++) {
-            RoundPanel t = Card(24 + i * 188, 272, 178, 100); p.Controls.Add(t);
+            RoundPanel t = Card(24 + i * 188, 272 + low, 178, 100); p.Controls.Add(t);
             CapsLabel cl = new CapsLabel(cap[i]); cl.SetBounds(16, 16, 150, 16); t.Controls.Add(cl);
             bVal[i] = Lbl(t, "—", Theme.Big, Theme.Text, 13, 34, 160, 34);
             bDelta[i] = Lbl(t, "", Theme.Small, Theme.Dim, 16, 72, 156, 18);
         }
-        int cy = AddVerdictCard(p, 386) + 14;  // Verdict.cs
+        int cy = AddVerdictCard(p, 386 + low) + 14;  // Verdict.cs
+        cy = AddFreezeExample(p, cy) + 14;  // FreezeExample.cs
         RoundPanel ch = Card(24, cy, 742, 176); p.Controls.Add(ch);
         CapsLabel cc = new CapsLabel("FRAME TIMES OF THE LAST RUN"); cc.SetBounds(18, 16, 260, 16); ch.Controls.Add(cc);
         Label lg = benchLegend = Lbl(ch, "Lower and flatter is better. Red marks are stutters.", Theme.Small, Theme.Dim, 280, 14, 444, 18); lg.TextAlign = ContentAlignment.MiddleRight;
@@ -119,20 +125,38 @@ void BuildBench() {
         benchHist = Card(24, cy + 190, 742, 80); p.Controls.Add(benchHist);
         benchTimer = new Timer(); benchTimer.Interval = 250; benchTimer.Tick += delegate { BenchTick(); };
         FormClosed += delegate { if (bench != null) { bench.Dispose(); bench = null; } };
-        BenchShow();
+        benchGame.SelectedIndexChanged += delegate {
+            if (benchFilling || benchPhase != 0 || benchGame.SelectedIndex < 0) return;
+            PlayGame g = benchGames[benchGame.SelectedIndex]; Settings.Set("bench_game", g.Id); BenchPick(g);
+        };
+        p.VisibleChanged += delegate { if (p.Visible && benchPhase == 0) BenchFill(); };  // the Games page may know more by now
+        string saved = Settings.Get("bench_game", ""); BenchPick(BenchChoices().FirstOrDefault(g => g.Id == saved) ?? PlayGame.Fortnite);
+    }
+
+    List<PlayGame> BenchChoices() {
+        return PlayGame.Choices(null, null, false);
+    }
+    void BenchFill() {
+        List<PlayGame> l = BenchChoices(); int at = l.FindIndex(g => g.Id == play.Id); if (at < 0) { l.Add(play); at = l.Count - 1; }
+        if (benchGames != null && benchGame.SelectedIndex == at && benchGames.Select(g => g.Id + g.Name).SequenceEqual(l.Select(g => g.Id + g.Name))) return;
+        benchFilling = true; benchGames = l; benchGame.Items.Clear(); benchGame.Items.AddRange(l.Select(g => (object)g.Name).ToArray()); benchGame.SelectedIndex = at; benchFilling = false;
+    }
+    // The page shows one game: its runs, what held it back, its freezes.
+    void BenchPick(PlayGame g) {
+        play = g; BenchFill(); benchScene.Text = g.Scene; benchStatus.ForeColor = Theme.Dim; benchStatus.Text = g.Name + " must be running."; BenchShow();
     }
 
     void BenchClick() {
         if (benchPhase != 0) { BenchStop("Benchmark cancelled."); return; }
         string name = Environment.GetEnvironmentVariable("BT_BENCH_PROCESS");  // developer override, to test on any DirectX app
-        if (string.IsNullOrEmpty(name)) name = FnProcess;
+        if (string.IsNullOrEmpty(name)) name = play.Proc;
         Process[] ps = Process.GetProcessesByName(name);
-        if (ps.Length == 0) { benchStatus.ForeColor = Theme.Warn; benchStatus.Text = "Start Fortnite first, then press Start."; return; }
-        benchProc = ps[0];
+        if (ps.Length == 0) { benchStatus.ForeColor = Theme.Warn; benchStatus.Text = "Open " + play.Name + " first, then press Start."; return; }
+        benchPid = ps[0].Id; benchProcName = name; benchSeen = DateTime.UtcNow;
         bench = new FrameCapture(ps.Select(x => x.Id));
         if (!bench.Start()) { benchStatus.ForeColor = Theme.Bad; benchStatus.Text = bench.Error; bench = null; return; }
         benchSecs = benchDur.SelectedIndex == 0 ? 30 : benchDur.SelectedIndex == 2 ? 120 : 60;
-        benchPhase = 1; benchT0 = DateTime.UtcNow; benchBtn.Text = "Cancel"; benchDur.Enabled = false;
+        benchPhase = 1; benchT0 = DateTime.UtcNow; benchBtn.Text = "Cancel"; benchDur.Enabled = benchGame.Enabled = false; foreach (Process x in ps) x.Dispose();
         benchBar.Val = 0; benchBar.Visible = true; benchBigCap.Text = "LIVE FPS"; benchStatus.ForeColor = Theme.Text;
         benchTimer.Start(); BenchTick();
     }
@@ -141,8 +165,9 @@ void BuildBench() {
         if (bench == null) return;
         double el = (DateTime.UtcNow - benchT0).TotalSeconds; double live = bench.LiveFps();
         benchBig.Text = live > 0 ? ((int)Math.Round(live)).ToString() : "—";
-        bool gone; try { gone = benchProc.HasExited; } catch { gone = false; }
-        if (gone) { BenchStop("Fortnite closed during the run. Nothing was saved."); return; }
+        if ((DateTime.UtcNow - benchSeen).TotalSeconds >= 1) {
+            benchSeen = DateTime.UtcNow; if (!PlayGame.StillRuns(benchProcName, benchPid)) { BenchStop(play.Name + " closed during the run. Nothing was saved."); return; }
+        }
         if (benchPhase == 1) {
             int left = (int)Math.Ceiling(10 - el);
             benchStatus.Text = live > 0 ? "Recording starts in " + left + " s" : "Switch to the game: starts in " + left + " s";
@@ -174,13 +199,13 @@ void BuildBench() {
             return;
         }
         BenchRun b = new BenchRun(); b.When = DateTime.Now; b.Fps = m.Fps; b.Low1 = m.Low1; b.Low01 = m.Low01; b.P99 = m.P99;
-        b.Stutters = m.Stutters; b.Frames = m.Frames; b.Secs = benchSecs;
+        b.Stutters = m.Stutters; b.Frames = m.Frames; b.Secs = benchSecs; b.Game = play.Id; b.GameName = play.Name;
         var state = Store.Load(Store.StateFile);
         var ids = Tweaks.Everything.Where(t => state.ContainsKey(t.Id)).Select(t => t.Id).Distinct().ToList();
         b.TweaksOn = ids.Count; b.Profile = BenchProfile(ids);
         try {
             BenchAdd(b);
-            BenchFramesSave(b.Profile, b.Secs, frames);
+            BenchFramesSave(b.Profile, b.Secs, b.Game, frames);
             try { BenchIdsSave(b.Profile, ids); } catch { }  // only the per-tweak result needs it
         } catch (Exception ex) {
             benchStatus.ForeColor = Theme.Bad; benchStatus.Text = "Save failed."; SetStatus("Error: could not save the benchmark — " + ex.Message);
@@ -230,7 +255,7 @@ void BuildBench() {
             b.Stutters = 2; b.Secs = 60; b.TweaksOn = i < 3 ? 0 : 1; b.Profile = i < 3 ? p0 : p1;
             List<double> fr = new List<double>(); double ms = 1000 / fps[i], sum = 0;
             while (sum < 60000) { double x = ms * (0.9 + 0.2 * rnd.NextDouble()) + (rnd.Next(400) == 0 ? ms * 1.8 : 0); fr.Add(x); sum += x; }
-            b.Frames = fr.Count; BenchAdd(b); BenchFramesSave(b.Profile, b.Secs, fr); BenchIdsSave(b.Profile, i < 3 ? new string[0] : new[] { tw.Id });
+            b.Frames = fr.Count; BenchAdd(b); BenchFramesSave(b.Profile, b.Secs, b.Game, fr); BenchIdsSave(b.Profile, i < 3 ? new string[0] : new[] { tw.Id });
         }
         BenchShow();  // the report, and through RefreshProofs the cards
         return tw;
@@ -242,13 +267,13 @@ void BuildBench() {
     void BenchReset() {
         benchTimer.Stop(); benchPhase = 0;
         if (bench != null) { bench.Dispose(); bench = null; }
-        benchBtn.Text = "Start"; benchDur.Enabled = true; benchBar.Visible = false; benchBar.Fill = Theme.Good; benchBigCap.Text = "AVERAGE FPS";
+        benchBtn.Text = "Start"; benchDur.Enabled = benchGame.Enabled = true; benchBar.Visible = false; benchBar.Fill = Theme.Good; benchBigCap.Text = "AVERAGE FPS";
     }
 
     // Shows the last run, its change against the first run (the baseline), the frame-time chart and the history.
     void BenchShow() { Design(benchPage, BenchShowNow); }
     void BenchShowNow() {
-        List<BenchRun> runs = BenchLoad();
+        List<BenchRun> all = BenchLoad(), runs = all.Where(r => r.Game == play.Id).ToList();
         var matched = Comparable(runs);
         BenchRun last = runs.Count > 0 ? runs[runs.Count - 1] : null, first = matched.Count > 1 ? matched[0] : null;
         benchBig.Text = last != null ? ((int)Math.Round(last.Fps)).ToString() : "—";
@@ -268,22 +293,22 @@ void BuildBench() {
                 bDelta[i].ForeColor = pc >= 1 ? Theme.Good : pc <= -1 ? Theme.Warn : Theme.Dim;
             }
         }
-        benchChart.SetFrames(last != null ? BenchLoadFrames() : new List<double>());
-        ShowVerdict(matched); BuildBenchHistory(runs);
+        benchChart.SetFrames(last == null ? new List<double>() : ReferenceEquals(last, all[all.Count - 1]) ? BenchLoadFrames() : BenchLoadFrames(BenchFramesFor(last.Profile, last.Secs, last.Game)));
+        ShowVerdict(matched); BuildBenchHistory(runs, all.Count > runs.Count);
         RefreshProofs();  // TweakList.cs: the measured result on the tweak cards
     }
 
-    void BuildBenchHistory(List<BenchRun> runs) {
+    void BuildBenchHistory(List<BenchRun> runs, bool others) {
         benchHist.SuspendLayout();
         foreach (Control c in benchHist.Controls.Cast<Control>().ToList()) { benchHist.Controls.Remove(c); c.Dispose(); }
-        Lbl(benchHist, "History", Theme.Head, Theme.Text, 20, 14, 200, 24);
+        Lbl(benchHist, play.Fn ? "History" : "History, " + play.Name, Theme.Head, Theme.Text, 20, 14, 480, 24);
         if (runs.Count == 0) {
             Lbl(benchHist, "No runs yet. Your first run becomes the baseline that later runs are compared with.", Theme.Small, Theme.Dim, 20, 44, 700, 18);
             benchHist.Height = 80;
         } else {
             Chip clr = new Chip("Clear history", Theme.Dim, false); clr.Location = new Point(742 - 20 - clr.Width, 14); benchHist.Controls.Add(clr); Fluid.Set(clr, "R");
             clr.Click += delegate {
-                if (Msg.Show(this, "Delete all benchmark results? The next run becomes the new baseline.", "Believer Tweaks", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (Msg.Show(this, (others ? "Delete the benchmark results of every game?" : "Delete all benchmark results?") + " The next run becomes the new baseline.", "Believer Tweaks", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 try {
                     File.Delete(BenchFile); File.Delete(BenchFramesFile); File.Delete(BenchIdsFile);
                     foreach (FileInfo fr in new DirectoryInfo(Store.Dir).GetFiles("bench_frames_*.txt")) fr.Delete();

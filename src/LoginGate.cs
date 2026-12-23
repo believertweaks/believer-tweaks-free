@@ -39,7 +39,7 @@ partial class MainForm {
         Label tg = Lbl(gate, "Tune Windows for Fortnite, measure the result and undo any change.", Theme.Body, Theme.Dim, 48, 168, 340, 40); tg.BackColor = Color.Transparent;
         string[] pts = Edition.IsFree
             ? new string[] { (Tweaks.Live.Count + Catalog.Items.Count()) + " settings, each on its own switch", "One-click optimize with a restore point", "PC Check, FPS benchmark, cleanup and fixes", "Every change journaled and reversible" }
-            : new string[] { "30 tweaks and a library of more than 200 settings", "Latency test and mouse polling test", "Game Mode and Boost-Ups", "Every change journaled and reversible" };
+            : new string[] { "30 tweaks and more than 200 settings", "Latency test and mouse polling test", "Game Mode and Boost-Ups", "Every change journaled and reversible" };
         for (int i = 0; i < pts.Length; i++) {
             Label dot = Lbl(gate, "✓", Theme.Bold, Theme.Text, 48, 236 + i * 34, 20, 22); dot.BackColor = Color.Transparent;
             Label t = Lbl(gate, pts[i], Theme.Body, Theme.Text, 72, 236 + i * 34, 330, 22); t.BackColor = Color.Transparent;
@@ -47,7 +47,7 @@ partial class MainForm {
         gatePlans = Lbl(gate, Edition.IsFree ? "Free with a Discord sign-in.\r\n\r\nWant everything? Believer Tweaks Pro has 30 tweaks, a library of more than 200 settings, a latency test and Game Mode." : "The full app opens with Plus or Premium.\r\n\r\nOn Free? Believer Tweaks Free has the basic tweaks, free with a Discord sign-in.", Theme.Small, Theme.Dim, 48, 404, 350, 90);
         gatePlans.BackColor = Color.Transparent;
         gateDiscord = LinkLike(gate, "Join our Discord community", 48, 610, 360, delegate { OpenInvite(); }); gateDiscord.BackColor = Color.Transparent;
-        LinkLike(gate, "Revert all changes (works without an account)", 48, 640, 360, delegate { RevertAll(); }).BackColor = Color.Transparent;
+        LinkLike(gate, "Revert everything (works without an account)", 48, 640, 360, delegate { RevertAll(); }).BackColor = Color.Transparent;
         ShowInvite();
 
         // window buttons

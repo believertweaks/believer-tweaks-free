@@ -184,7 +184,7 @@ partial class MainForm {
             check("Account asks them to join the Discord server", wait(delegate { return f.accJoin.Visible && f.accMember.Text.Contains("Discord"); }, 10000));
             // the server for this test runs with FN_LATEST_VERSION=9.9.0 and an https FN_DOWNLOAD_URL
             f.CheckUpdates(false);
-            check("a newer version on the server shows the UPDATE badge", wait(delegate { return f.lblUpdate.Visible && f.lblUpdate.Text == "UPDATE 9.9.0"; }, 15000));
+            check("a newer version on the server shows the UPDATE badge and the page in the menu", wait(delegate { return f.lblUpdate.Visible && f.lblUpdate.Text == "UPDATE 9.9.0" && f.upThere && f.navs[Array.IndexOf(f.navKeys, "update")].Visible; }, 15000));
             f.Close();
         }
         try { Directory.Delete(tmp, true); } catch { }
@@ -203,13 +203,28 @@ partial class MainForm {
         // process (any DirectX app) into the temporary data folder. Never set for the screenshots used on the website.
         string bp = Environment.GetEnvironmentVariable("BT_SHOTS_BENCH");
         if (!string.IsNullOrEmpty(bp)) MainForm.DevBenchSample(bp, Path.Combine(dir, "bench_sample.txt"));
+        FnUpdate.Read = delegate { FnFacts u = new FnFacts { Found = true, IniFound = true, Updated = DateTime.Now.AddDays(-1), Own = 38 }; u.Set["Rendering mode"] = "DirectX 12"; u.Set["V-Sync"] = "On"; return u; };
+        Settings.Set("fn_now", "1|Rendering mode:Performance;V-Sync:Off");
         Theme.Init(Environment.GetEnvironmentVariable("BT_SHOTS_LIGHT") != "1"); Prefs.Load(); Prefs.Anim = false; Prefs.Notify = false; DarkNative.Init();
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-        using (MainForm f = new MainForm()) { 
+        if ((Environment.GetEnvironmentVariable("BT_SHOTS_PAGES") ?? "").Contains("inuse")) InUse.Fake = MainForm.SampleUse;
+        using (MainForm f = new MainForm()) {
             QuietShow(f); Settle(2500); f.HideGate(); Settle(300);  // the pages themselves (the sign-in screen gets its own shots below)
+            f.PlanPrices(PlanTest.Sample(true));  // test runs never ask the server
             // BT_SHOTS_PAGES=home,fps and BT_SHOTS_SIZES=1052x720,1600x900: only these pages at these sizes, each page from top to bottom.
             string only = Environment.GetEnvironmentVariable("BT_SHOTS_PAGES");
             if (!string.IsNullOrEmpty(only)) {
+                if (only.Contains("update")) using (UpdateNote un = new UpdateNote("9.9.0")) { un.Location = new Point(-3000, 100); un.Show(); Settle(300); Snap(un, Path.Combine(dir, "update_note.png")); }
+                if (only.Contains("inuse")) {
+                    File.WriteAllText(Path.Combine(dir, "use_check.txt"), f.DevUse());
+                    using (Form cf = new Form()) { cf.FormBorderStyle = FormBorderStyle.None; cf.BackColor = Theme.Bg; TweakCard uc = f.MakeCard(Tweaks.Get("g_lang")); cf.ClientSize = new Size(332, uc.Needs(308) + 24); uc.SetBounds(12, 12, 308, uc.Needs(308)); cf.Controls.Add(uc); uc.Lay(); QuietShow(cf); Settle(350); Snap(cf, Path.Combine(dir, "use_card.png")); }
+                    foreach (string id in new[] { "g_lang", "dvr", "svc_spooler", "hyperv" }) {
+                        Tweak ut = Tweaks.Get(id); if (ut == null) continue; UseFact uf = InUse.Of(ut); if (uf == null) continue; Toggle ug = new Toggle();
+                        using (Form a1 = ut.Risk != null ? f.RiskForm(ut, null) : f.UseForm(ut, uf, null)) { QuietShow(a1); Settle(350); Snap(a1, Path.Combine(dir, "use_" + id + ".png")); }
+                        using (Form a2 = f.TweakInfoForm(ut, ug)) { QuietShow(a2); Settle(350); Snap(a2, Path.Combine(dir, "use_info_" + id + ".png")); }
+                    }
+                }
+                if (only.Contains("update")) f.UpSample(int.Parse(Environment.GetEnvironmentVariable("BT_SHOTS_UPDATE") ?? "0"));  // 0 there, 1 downloading, 2 failed, 3 browser only, 4 nothing new
                 foreach (string sz in (Environment.GetEnvironmentVariable("BT_SHOTS_SIZES") ?? "1240x800").Split(',')) {
                     string[] wh = sz.Split('x'); f.DevFullSize(new Size(int.Parse(wh[0]), int.Parse(wh[1]))); Settle(300);
                     foreach (string key in only.Split(',')) {
@@ -226,6 +241,8 @@ partial class MainForm {
                 log.WriteLine("form client size: " + f.ClientSize + ", DPI scale: " + (f.DeviceDpi / 96f));
                 for (int i = 0; i < f.pages.Count; i++) {
                     f.GoTo(i); Settle(i == 0 ? 2500 : 900);  // Home fills its checklist in the background
+                    if (f.navKeys[i] == "library") for (int wait = 0; wait < 100 && f.libScanning; wait++) Settle(200);  // the same for the settings that fit this PC
+                if (f.navKeys[i] == "clean") for (int wait = 0; wait < 100 && f.cleanBusy; wait++) Settle(200);  // the sizes take longer on a busy PC
                     string name = (i + 1).ToString("00") + "_" + f.navKeys[i];
                     Snap(f, Path.Combine(dir, name + ".png"));
                     Panel p = f.pages[i];
@@ -248,7 +265,10 @@ partial class MainForm {
                 Snap(f, Path.Combine(dir, "locked_" + lk + "_bottom.png")); lp.AutoScrollPosition = new Point(0, 0);
             }
             f.libCat = "best";
-            f.GoTo(Array.IndexOf(f.navKeys, "pro")); Settle(600); Snap(f, Path.Combine(dir, "unlock_pro.png"));
+            // Get Pro: with the prices of a sample answer, then further down, then as a PC with a Radeon and Wi-Fi sees it
+            f.GoTo(Array.IndexOf(f.navKeys, "pro")); f.PlanPrices(PlanTest.Sample(true)); Settle(2500); Snap(f, Path.Combine(dir, "unlock_pro.png"));
+            { Panel pp = f.planPage; pp.AutoScrollPosition = new Point(0, 100000); Settle(500); Snap(f, Path.Combine(dir, "unlock_pro_pc.png"));
+              f.Design(pp, delegate { f.PlanNotes(PlanTest.Other(14), LibX); }); Settle(500); pp.AutoScrollPosition = new Point(0, 100000); Settle(400); Snap(f, Path.Combine(dir, "unlock_pro_other.png")); pp.AutoScrollPosition = new Point(0, 0); }
             // the paid settings under the ten free tweaks: the short list, then all of them
             { int ti = Array.IndexOf(f.navKeys, "tweaks"); Panel tp = f.pages[ti]; f.GoTo(ti); Settle(500); tp.AutoScrollPosition = new Point(0, 100000); Settle(500); Snap(f, Path.Combine(dir, "locked_pages.png"));
               tp.AutoScrollPosition = new Point(0, 0); f.lockedPagesAll(); Settle(500); tp.AutoScrollPosition = new Point(0, 100000); Settle(500); Snap(f, Path.Combine(dir, "locked_pages_all.png")); tp.AutoScrollPosition = new Point(0, 0); }
@@ -278,6 +298,11 @@ partial class MainForm {
             if (Environment.GetEnvironmentVariable("BT_SHOTS_SITE") != "1") {
                 f.HideGate(); Settle(300);
                 PageView hp = (PageView)f.pages[0];
+                MainForm.ReviewDev = true; f.GoTo(0); f.UpdateHelpCard(); Settle(900); hp.Pos = 0; Settle(400); Snap(f, Path.Combine(dir, "home_review.png")); MainForm.ReviewDev = false; f.UpdateHelpCard();
+            { int up = Array.IndexOf(f.navKeys, "update"); string[] st = { "update", "update_running", "update_failed", "update_browser", "update_none" };
+              for (int k = 0; k < 5; k++) { f.UpSample(k); f.GoTo(up); Settle(k == 0 ? 900 : 500); Snap(f, Path.Combine(dir, st[k] + ".png")); }
+              f.GoTo(0); }
+            MainForm.FnDev = true; f.UpdateHelpCard(); Settle(400); Snap(f, Path.Combine(dir, "home_update.png")); MainForm.FnDev = false; f.UpdateHelpCard();
                 f.GoTo(0); Settle(1500); hp.Pos = 612; Settle(400); Snap(f, Path.Combine(dir, "home_coach.png"));
                 f.CoachHide(true); Settle(600); Snap(f, Path.Combine(dir, "home_coach_slim.png")); f.CoachHide(false); Settle(600); hp.Pos = 0;
                 Tweak pt = f.DevProofData();
@@ -287,6 +312,7 @@ partial class MainForm {
                 if (pt != null) {
                     int ti = Array.IndexOf(f.navKeys, Edition.IsFree ? "tweaks" : "fps"); f.GoTo(ti); Settle(600); ((PageView)f.pages[ti]).Pos = 0; Settle(600); Snap(f, Path.Combine(dir, "tweak_proof.png"));
                     using (Form tf = f.TweakInfoForm(pt, new Toggle())) { QuietShow(tf); Settle(500); Snap(tf, Path.Combine(dir, "tweak_proof_details.png")); }
+                Tweak card = Tweaks.Get("nicpower"); if (card != null) using (Form cf = f.TweakInfoForm(card, new Toggle())) { QuietShow(cf); Settle(500); Snap(cf, Path.Combine(dir, "tweak_card_details.png")); }  // names the network card it is about
                 }
                 File.WriteAllText(Path.Combine(dir, "proof_sample.txt"), pt == null ? "no tweak card found" : pt.Id);
                 f.GoTo(0); Settle(2500); hp.Pos = 612; Settle(400); Snap(f, Path.Combine(dir, "home_coach_after_runs.png")); hp.Pos = 0;

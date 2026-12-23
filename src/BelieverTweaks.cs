@@ -342,9 +342,10 @@ static class Sys {
         Run("sc.exe", (enable ? "start " : "stop ") + name);
     }
     // Ryzen 9 X3D CPUs with two dies: AMD's driver keeps games on the 3D V-Cache die by parking the other one, which only works on Balanced.
-    public static bool TwoDieX3D(string cpu) { return Regex.IsMatch(cpu ?? "", @"Ryzen 9 \d9[05]0X3D", RegexOptions.IgnoreCase); }
+    public static bool TwoDieX3D(string cpu) { return Regex.IsMatch(cpu ?? "", @"Ryzen 9 \d9\d\dH?X3D", RegexOptions.IgnoreCase); }
     public static string NeedPlan() {
-        return TwoDieX3D(Reg.Read("HKLM", @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")) ? "Your Ryzen X3D has two core dies: AMD's driver needs the Balanced plan to keep games on the one with 3D V-Cache" : null;
+        bool two = TwoDieX3D(Reg.Read("HKLM", @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"));
+        return two ? "Your Ryzen X3D has two core dies: AMD's driver needs the Balanced plan to keep games on the one with 3D V-Cache" : null;
     }
 
     // Generic power-plan setting with the originals saved, so reverting restores exactly what the user had.
@@ -460,7 +461,7 @@ static class Sys {
         string exe = FnExe(); if (exe == null) throw new Exception("Fortnite not found (check the installation in Epic Games Launcher)");
         Reg.Save("HKCU", GpuKey, exe); Reg.Set("HKCU", GpuKey, exe, WithDxSetting(Reg.Read("HKCU", GpuKey, exe), "GpuPreference", "2"), RegistryValueKind.String);
     }
-    public static void GpuOff() { string exe = FnExe(); if (exe != null) Reg.Restore("HKCU", GpuKey, exe); }
+    public static void GpuOff() { FnBack(GpuKey); }
     public static bool GpuHolds() { string exe = FnExe(); return exe == null || (Reg.Read("HKCU", GpuKey, exe) ?? "").Contains("GpuPreference=2"); }
     public static string NeedFortnite() { return FnExe() == null ? "Fortnite is not installed on this PC (Epic Games Launcher)" : null; }
     // The GPU choice only matters with two or more graphics adapters (e.g. laptop iGPU + dGPU). 0 = unknown: allow.
@@ -474,7 +475,7 @@ static class Sys {
         } catch { n = 0; }
         gpuCount = n; return n;
     }
-    public static string NeedGpuChoice() { return GpuCount() == 1 ? "This PC has one graphics card, so Windows already runs Fortnite on it" : NeedFortnite(); }
+    public static string NeedGpuChoice() { return GpuCount() == 1 ? "This PC has one graphics card, nothing to choose" : NeedFortnite(); }
 
 // "Optimizations for windowed games" (Windows 11): SwapEffectUpgradeEnable=1 inside the DirectXUserGlobalSettings string. Other settings in it are kept.
     const string DxKey = @"Software\Microsoft\DirectX\UserGpuPreferences", DxVal = "DirectXUserGlobalSettings";
@@ -513,16 +514,33 @@ static class Sys {
             return st == 0 ? null : "Windows returned status 0x" + st.ToString("X") + " (run the app as administrator)";
         } catch (Exception ex) { return ex.Message; }
     }
+    // Where Fortnite is. First what the launcher tells Windows: one that is installed for a single user keeps no list in ProgramData.
+    // Then the list of the older launcher, then the usual folder.
     public static string FnExe() {
+        List<string> p = new List<string>();
+        foreach (string hive in new[] { "HKCU", "HKLM" }) try { p.Add(Reg.Read(hive, @"Software\Microsoft\Windows\CurrentVersion\Uninstall\EpicGames-Fortnite", "InstallLocation")); } catch { }
         try {
             string dat = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\UnrealEngineLauncher\LauncherInstalled.dat");
-            if (File.Exists(dat)) {
-                Match m = Regex.Match(File.ReadAllText(dat), "\"InstallLocation\"\\s*:\\s*\"([^\"]+)\"[^{}]*?\"AppName\"\\s*:\\s*\"Fortnite\"");
-                if (m.Success) { string p = Path.Combine(m.Groups[1].Value.Replace("\\\\", "\\"), @"FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe"); if (File.Exists(p)) return p; }
-            }
+            if (File.Exists(dat)) p.Add(FnInList(File.ReadAllText(dat)));
         } catch { }
-        string d = @"C:\Program Files\Epic Games\Fortnite\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe";
-        return File.Exists(d) ? d : null;
+        p.Add(@"C:\Program Files\Epic Games\Fortnite"); return FnIn(p);
+    }
+    internal static string FnInList(string text) {
+        Match m = Regex.Match(text, "\"InstallLocation\"\\s*:\\s*\"([^\"]+)\"[^{}]*?\"AppName\"\\s*:\\s*\"Fortnite\""); return m.Success ? m.Groups[1].Value.Replace("\\\\", "\\") : null;
+    }
+    // The first folder that really has the game in it.
+    internal static string FnIn(IEnumerable<string> folders) {
+        foreach (string f in folders) {
+            if (string.IsNullOrEmpty(f)) continue;
+            try { string p = Path.Combine(f.Trim(), @"FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe"); if (File.Exists(p)) return p; } catch (ArgumentException) { }  // not a path
+        }
+        return null;
+    }
+    // Undo goes by what was saved, not by where the game is now: it can have moved, or be gone.
+    internal static void FnBack(string path) {
+        string head = "HKCU|" + path + "|";
+        foreach (string k in Store.Load(Store.BackupFile).Keys.Where(k => k.StartsWith(head, StringComparison.OrdinalIgnoreCase) && k.EndsWith(@"\FortniteClient-Win64-Shipping.exe", StringComparison.OrdinalIgnoreCase)).ToList())
+            Reg.Restore("HKCU", path, k.Substring(head.Length));
     }
     const string Layers = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
     // A program's compatibility flags ("~ RUNASADMIN HIGHDPIAWARE") with one flag added; the others stay.
@@ -534,7 +552,7 @@ static class Sys {
         string exe = FnExe(); if (exe == null) throw new Exception("Fortnite not found (check the installation in Epic Games Launcher)");
         Reg.Save("HKCU", Layers, exe); Reg.Set("HKCU", Layers, exe, WithLayer(Reg.Read("HKCU", Layers, exe), "DISABLEDXMAXIMIZEDWINDOWEDMODE"), RegistryValueKind.String);
     }
-    public static void FsoOff() { string exe = FnExe(); if (exe != null) Reg.Restore("HKCU", Layers, exe); }
+    public static void FsoOff() { FnBack(Layers); }
     public static bool FsoHolds() { string exe = FnExe(); return exe == null || (Reg.Read("HKCU", Layers, exe) ?? "").Contains("DISABLEDXMAXIMIZEDWINDOWEDMODE"); }
 
     public static string Gateway() {
@@ -658,6 +676,10 @@ class Tweak {
     public Tweak With(Action a, Action r) { Apply = a; Revert = r; return this; }
     public string Note = "";
     public Tweak Does(string s) { Note = s; return this; }
+    // A line for the details that depends on this PC, such as the device a setting is about (null = nothing to say).
+    Func<string> about;
+    public Tweak About(Func<string> f) { about = f; return this; }
+    public string Here() { try { return about == null ? null : about(); } catch { return null; } }
     // Library items (Catalog.cs): their category, tier (0 Free, 1 Plus, 2 Premium), whether "Apply recommended" includes them,
     // a short honest tag of what they do (PRIVACY, NO ADS...) and when to leave them off.
     public string Cat, Tag, Avoid; public int Tier; public bool Rec;
@@ -767,7 +789,8 @@ class Tweak {
             }
             if (Apply != null) { aid = Journal.Add(Id, "action|" + Id + "|", null, "applied", "pending", operation); Apply(); Journal.SetState(aid, "ok"); }
         } catch {
-            if (aid != null) { try { Journal.SetState(aid, "failed"); } catch { } }
+            // Every step of this switch-on is settled, also a registry value Windows refused: an entry left "pending" stops RestoreGate for good.
+            try { foreach (JournalEntry e in Journal.All()) if (e.Tweak == Id && e.Operation == operation && e.State == "pending") Journal.SetState(e.Id, "failed"); } catch { }
             bool clean = true;
             foreach (RegOp r in done) { try { Reg.Restore(r.Hive, r.Path, r.Name); } catch { clean = false; } }
             if (mark && clean) { try { Interrupted.End(Id); } catch { } }  // else the next start tries the restore again
@@ -839,6 +862,17 @@ static class Interrupted {
         }
     }
     internal static List<string> Open() { lock (L) return Store.Load(MarkFile).Keys.ToList(); }
+
+    // Up to 4.0.1 a registry value Windows refused stayed "pending" in the journal, and RestoreGate then stopped every later change.
+    // An entry without a note belongs to no open switch-on: it is only marked as failed. No Windows setting and no saved original is touched.
+    internal static int Settle() {
+        List<string> open = Open(); int n = 0;
+        foreach (JournalEntry e in Journal.All()) {
+            if (e.State != "pending" || open.Contains(e.Tweak)) continue;
+            Journal.SetState(e.Id, "failed"); n++;
+        }
+        return n;
+    }
 
     internal static void Finish() {
         Dictionary<string, string> m;
@@ -918,7 +952,7 @@ static class Tweaks {
             .Sz("HKCU", @"Control Panel\Accessibility\StickyKeys", "Flags", "506").Sz("HKCU", @"Control Panel\Accessibility\Keyboard Response", "Flags", "122").Sz("HKCU", @"Control Panel\Accessibility\ToggleKeys", "Flags", "58"));
         // --- System ---
         All.Add(new Tweak("power", "system", "Believer power plan", "A copy of your own power plan with the processor at full speed while plugged in. Switching it off brings your plan back and deletes the copy.", false, false)
-            .With(PowerPlan.On, PowerPlan.Off).Watch(PowerPlan.Holds).Needs(Sys.NeedPlan).Strong().Does("Makes a copy of the power plan in use with powercfg, names it Believer Basic or Believer Performance and switches to it. In the copy, for the plugged-in state only: maximum processor state 100, energy performance preference 0, active cooling, and on desktops minimum processor state 100. Your own plan is not changed."));
+            .With(PowerPlan.On, PowerPlan.Off).Watch(PowerPlan.Holds).Needs(Sys.NeedPlan).Strong().Does("Makes a copy of the power plan in use with powercfg, names it Believer Basic, Believer Performance or Believer My CPU and switches to it. In the copy, for the plugged-in state only: maximum processor state 100, energy performance preference 0, active cooling, and on desktops minimum processor state 100, each for every kind of core the processor has. Your own plan is not changed."));
         All.Add(new Tweak("gamemode", "system", "Windows Game Mode", "Enables Windows Game Mode for supported games. Results depend on the game and background workload.", false, false)
             .Dw("HKCU", @"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1).Dw("HKCU", @"Software\Microsoft\GameBar", "AllowAutoGameMode", 1));
         All.Add(new Tweak("dvr", "system", "Disable Xbox Game Bar and background recording", "Disables Windows game capture and background recording. This may free resources while recording would otherwise be active.", false, false)
@@ -1149,7 +1183,7 @@ partial class MainForm : Form {
         try {
             if (tg.On) {
                 if (!CanApply(t)) { tg.On = false; NeedPro("Applying tweaks"); return; }
-                if (t.Risk != null && !ConfirmRisk(t)) { tg.On = false; SetStatus("Not changed: " + t.Title + "."); return; }
+                if (t.Risk != null ? !ConfirmRisk(t) : !ConfirmUse(t)) { tg.On = false; SetStatus("Not changed: " + t.Title + "."); return; }
                 MakeRestore(); t.Enable(); SetStatus("Enabled: " + t.Title + (t.Reboot ? " (reboot required)" : ""));
             }
             else { t.Disable(); SetStatus("Reverted: " + t.Title + (t.Reboot ? " (reboot required)" : "")); }
@@ -1204,6 +1238,7 @@ partial class MainForm : Form {
             catch (Exception ex) { fail++; sb.AppendLine("FAILED    " + t.Title + " - " + ex.Message); }
         }
         if (AutoStart.On) { string ae = AutoStart.Set(false); if (ae != null) fail++; sb.AppendLine(ae == null ? "removed   Start with Windows" : "FAILED    Start with Windows - " + ae); }
+        if (SignInTask.Exists(UpdWatch.TaskName)) { string ue = SignInTask.Set(UpdWatch.TaskName, null); if (ue == null) Settings.Set("upd_note_exe", ""); else fail++; sb.AppendLine(ue == null ? "removed   Notice about new versions" : "FAILED    Notice about new versions - " + ue); }
         if (FnConfig.HasBackup) {
             try { FnConfig.Restore(); ok++; sb.AppendLine("reverted  Fortnite settings"); }
             catch (Exception ex) { fail++; sb.AppendLine("FAILED    Fortnite settings - " + ex.Message); }
@@ -1217,6 +1252,12 @@ partial class MainForm : Form {
     }
 
     // --- entry point ---
+    // Windows notes which methods a start needs and prepares them on another core at the next one: about a third faster from the
+    // second start on. The file holds only that list, no code; another version of the app starts a new one.
+    static void FastStart() {
+        if (SignInTask.DevRun || Settings.ReadOnly) return;
+        try { if (Directory.Exists(Store.Dir)) { System.Runtime.ProfileOptimization.SetProfileRoot(Store.Dir); System.Runtime.ProfileOptimization.StartProfile("start.jit"); } } catch { }
+    }
     [STAThread]
     static void Main(string[] args) {
         SignInTask.DevRun = args.Length > 0 && Array.IndexOf(new[] { "--selftest", "--shots", "--gmtest", "--gatetest", "--catalog", "--pack" }, args[0]) >= 0;
@@ -1233,6 +1274,8 @@ partial class MainForm : Form {
         if (SignInTask.DevRun) Environment.Exit(2);  // a developer switch without its parameters must not open the app
         
         bool admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+        if (args.Length > 0 && args[0] == "--news") Environment.Exit(admin ? UpdWatch.Headless() : 0);  // the sign-in task for new versions (UpdateNote.cs): never a UAC prompt
+        if (admin && (args.Length == 0 || args[0] == "--tray" || args[0] == "--update")) FastStart();
         if (args.Length > 0 && args[0] == "--guard") {  // the Settings Guard sign-in task: no window, never a UAC prompt
             Environment.Exit(0);
         }
@@ -1250,9 +1293,11 @@ partial class MainForm : Form {
         }
         // 4.0: a switch-on cut short when the app was closed is finished first, before anything lists or reverts the settings
         try { Interrupted.Finish(); } catch { }
+        if (!SignInTask.DevRun) { try { Interrupted.Settle(); } catch { } }
+        if (!SignInTask.DevRun && !Settings.ReadOnly) { try { PowerPlan.TopUp(); } catch { } }  // a plan made by 3.5.0 gets the values for P-cores, and NVMe drives the right ones
         // used by the uninstaller: undo every tweak without showing a window; exit code = number of tweaks that failed
         if (args.Length > 1 && args[0] == "--revert-all") { Environment.Exit(HeadlessRevert(args[1])); }
         Theme.Init(Settings.Dark); Prefs.Load(); DarkNative.Init(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-        { MainForm mf = new MainForm(); if (args.Length > 0 && args[0] == "--tray") mf.StartInTray(); Application.Run(mf); }
+        { MainForm mf = new MainForm(); if (args.Length > 0 && args[0] == "--tray") mf.StartInTray(); if (args.Length > 0 && args[0] == "--update") mf.OpenUpdate(); Application.Run(mf); }
     }
 }

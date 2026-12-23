@@ -203,6 +203,16 @@ static class Icons {
             case "help":
                 g.DrawEllipse(p, 3f, 3f, 18f, 18f); g.DrawArc(p, 9f, 7f, 6f, 6f, 180f, 225f); g.DrawLine(p, 12f, 13.2f, 12f, 14f); g.DrawLine(p, 12f, 17.1f, 12f, 17.2f);
                 break;
+            case "bios":  // a motherboard: processor, two memory slots, a slot for the card
+                g.DrawRectangle(p, 3f, 3f, 18f, 18f); g.DrawRectangle(p, 6.5f, 6.5f, 6f, 6f); g.DrawLine(p, 15.8f, 6.5f, 15.8f, 12.5f); g.DrawLine(p, 18.2f, 6.5f, 18.2f, 12.5f); g.DrawLine(p, 6.5f, 16.8f, 14.5f, 16.8f);
+                break;
+            case "fan":  // a fan with three blades
+                g.DrawEllipse(p, 2.5f, 2.5f, 19f, 19f); g.DrawEllipse(p, 10.6f, 10.6f, 2.8f, 2.8f); g.DrawArc(p, 9f, 4.6f, 6f, 6f, 80f, 200f); g.DrawArc(p, 13f, 11.6f, 6f, 6f, 200f, 200f); g.DrawArc(p, 5f, 11.6f, 6f, 6f, 320f, 200f);
+                break;
+            case "update":  // an arrow into a tray
+                g.DrawLine(p, 12f, 3.5f, 12f, 15f); g.DrawLines(p, new PointF[] { P(7.2f, 10.4f), P(12f, 15.2f), P(16.8f, 10.4f) });
+                g.DrawLines(p, new PointF[] { P(4f, 15.5f), P(4f, 20f), P(20f, 20f), P(20f, 15.5f) });
+                break;
             case "refresh":
                 g.DrawArc(p, 4f, 4f, 16f, 16f, 0f, 300f);
                 g.DrawLines(p, new PointF[] { P(14.6f, 1.3f), P(16f, 5.1f), P(12.1f, 5.8f) });
@@ -225,7 +235,7 @@ static class Keyb {
     }
     public static void Reveal(Control c) {
         if (GetKeyState(9) >= 0) return;  // only while Tab is down: a click must never move the page
-        Control v = c.Parent; while (v != null && !(v is PageView)) v = v.Parent;
+        Control v = c.Parent; while (v != null && !(v is PageView) && !(v is LowPanel)) v = v.Parent; if (v is LowPanel) { ((LowPanel)v).Show(c); return; }
         PageView page = v as PageView; if (page == null) return;
         int top = page.PointToClient(c.PointToScreen(Point.Empty)).Y;
         if (top < 20) page.Pos += top - 60; else if (top + c.Height > page.ClientSize.Height - 20) page.Pos += top + c.Height - page.ClientSize.Height + 60;
@@ -411,6 +421,7 @@ class IconChip : PillLabel {
             case "RESTART": p.Glyph = "restart"; p.Tip = "Takes effect after a restart"; break;
             case "RISKY": p.Glyph = "warn"; p.Word = key; p.Tip = "Risky: read the risk before you switch it on"; break;
             case "EXPERIMENTAL": p.Glyph = "warn"; p.Word = key; p.Tip = "Experimental: check the result on your own PC"; break;
+            case "IN USE HERE": p.Glyph = "warn"; p.Word = key; p.Tip = "This PC uses what it stops: open it to see what"; break;
             case "LOWERS PROTECTION": p.Glyph = "warn"; p.Word = key; p.Tip = "It turns down a Windows protection"; break;
             default: p.Word = key; break;
         }

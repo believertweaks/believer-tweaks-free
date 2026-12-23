@@ -116,6 +116,21 @@ static class SelfTest {
                     Interrupted.Report = null; Interrupted.Finish();
                     Check("a finished or failed switch-on leaves no note for the next start", noNote && threw && !f.IsOn() && !bad.IsOn() && Reg.Read("HKCU", TestKey, "Done") == null
                           && Reg.Read("HKCU", TestKey, "Bad") == null && Interrupted.Open().Count == 0 && Interrupted.Report == null, Interrupted.Report);
+                    // a registry value Windows refuses (here: text for a number) must not stop every later change
+                    Tweak no = new Tweak("zz_bad", "x", "Refused", "d", false, false);
+                    no.Regs.Add(new RegOp("HKCU", TestKey, "Refused", "text", RegistryValueKind.DWord));
+                    Tweaks.All.Add(no); bool refusedReg = false;
+                    try { no.Enable(); } catch { refusedReg = true; }
+                    string gate = null; try { RestoreGate.CheckStorage(); } catch (Exception ex) { gate = ex.Message; }
+                    Check("a registry value Windows refuses leaves nothing pending", refusedReg && !no.IsOn() && Journal.Pending() == 0 && gate == null && Journal.All().Last(e => e.Tweak == "zz_bad").State == "failed", gate);
+
+                    // left over from 4.0.1: settled at the start, an open switch-on is left alone
+                    Journal.Add("zz_bad", "HKCU|" + TestKey + "|Old", null, "1", "pending", "op_old");
+                    Interrupted.Begin("zz_cut", "op_open"); string open = Journal.Add("zz_cut", "HKCU|" + TestKey + "|Open", null, "1", "pending", "op_open");
+                    int settled = Interrupted.Settle(); bool openKept = Journal.All().First(e => e.Id == open).State == "pending";
+                    Interrupted.End("zz_cut"); int rest = Interrupted.Settle();
+                    gate = null; try { RestoreGate.CheckStorage(); } catch (Exception ex) { gate = ex.Message; }
+                    Check("entries left pending by older versions are settled at the start", settled == 1 && openKept && rest == 1 && gate == null, gate);
                 } finally {
                     Tweaks.All.RemoveAll(t => t.Id.StartsWith("zz_cut") || t.Id == "zz_owner" || t.Id == "zz_done" || t.Id == "zz_bad");
                     Interrupted.Report = null;
@@ -144,6 +159,18 @@ static class SelfTest {
                       && XRay.FromSettings(300, 0, false)[0].Cost == 15, null);
                 Check("x-ray: every finding is in words a player understands (title and fact end without a dot in the title)",
                       s.Items.All(i => i.Title.Length > 0 && i.Title.Length <= 60 && !i.Title.EndsWith(".") && i.Fact.EndsWith(".")), null);
+                Check("pc check: the settings behind its Fix buttons are in this edition", Tweaks.All.Any(t => t.Id == "gpupref") && Tweaks.All.Any(t => t.Id == "power"), null);
+                // the report for a help post: the codes our support answers go by, one Discord message at most, nobody named
+                Hw rh = new Hw(); rh.Known = true; rh.Cpu = "Test CPU"; rh.Gpu = "Test GPU"; rh.Os = "Windows 11 Pro"; rh.RamGb = 16; rh.Hz = 60; rh.Disk = "SSD";
+                string rep = XRay.Report(s, rh, "Free", 26200);
+                Check("x-ray: the report has the version, the parts, the score and a code for every finding, and no offer",
+                      rep.StartsWith("Believer Tweaks " + AppInfo.Version + " Free") && rep.Contains("(build 26200)") && rep.Contains("Test GPU") && rep.Contains("Setup score: " + s.Score + " of 100")
+                      && rep.Contains("[hz] ") && rep.Contains("[ram] ") && rep.Contains("[latency] ") && rep.Contains("[app] ") && rep.Contains("[settings] ") && !rep.Contains("settings_more") && !rep.Contains("Not finished"), rep.Length + " characters");
+                XResult big = new XResult(); for (int i = 0; i < 60; i++) big.Items.Add(new XItem("check_x" + i, Finding.Bad, 60 - i, "Finding number " + i, new string('a', 220) + ".", "you", ""));
+                string repBig = XRay.Report(big, rh, "Plus", 0), repNone = XRay.Report(new XResult(), null, "Free", 0);
+                Check("x-ray: a long report still fits into one Discord message, the costly findings first",
+                      repBig.Length <= XRay.ReportMax && repBig.Replace("\r\n", "\n").Length > 1000 && repBig.IndexOf("[x0] ") > 0 && repBig.IndexOf("[x0] ") < repBig.IndexOf("[x1] ") && repBig.Contains(" more in PC Check")
+                      && repBig.Contains("Not finished: PC setup, CPU stalls, router, background apps, settings") && repNone.Contains("Nothing to fix was found."), repBig.Length + " characters");
                 // the real scan on this PC: it only reads (the app's files stay as they were), every step reports, and it ends in time
                 Func<string> snap = delegate {
                     try { return string.Join("|", Directory.GetFiles(Store.Dir).OrderBy(f => f).Select(f => f + ":" + new FileInfo(f).Length + ":" + File.GetLastWriteTimeUtc(f).Ticks).ToArray()); }
@@ -156,7 +183,11 @@ static class SelfTest {
                       live != null && live.Score >= 0 && live.Score <= 100 && steps.Distinct().Count() == 5 && sw.Elapsed.TotalSeconds < 60 && snap() == filesBefore
                       && live.Items.All(i => i.Fact.Length > 0 && (i.Who == "free" || i.Who == "plus" || i.Who == "premium" || i.Who == "you")),
                       steps.Count + " steps, " + sw.Elapsed.TotalSeconds.ToString("0") + " s, score " + (live == null ? -1 : live.Score) + ", " + (live == null ? 0 : live.Items.Count) + " found");
+                string repLive = XRay.Report(live, null, "Free", 0);
+                Check("x-ray: the report of this PC names neither the PC nor a folder nor an address", live.On >= 0 && repLive.IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) < 0
+                      && !repLive.Contains("\\") && !repLive.Contains("@") && !System.Text.RegularExpressions.Regex.IsMatch(repLive, @"\d+\.\d+\.\d+\.\d+"), repLive.Length + " characters, " + live.On + " on");
             });
+            Guard("plan page", delegate { PlanTest.Run(Check); });
             Guard("locked", delegate {
                 // 4.0: the Free library shows the paid settings locked, read from the public catalog (names only)
                 List<LockedCat> lc = new List<LockedCat>(); List<LockedItem> li = new List<LockedItem>(), lp = new List<LockedItem>();
@@ -171,7 +202,7 @@ static class SelfTest {
                       Locked.Items.Count > 100 && Locked.Cats.Count >= 5 && Locked.Items.All(i => i.Tier >= 1 && i.Title.Length > 0)
                       && !Locked.Items.Any(i => Catalog.Items.Any(t => t.Title == i.Title)), Locked.Items.Count + " items, " + Locked.Cats.Count + " categories");
                 Check("locked: free and locked settings together are every setting of the full app",
-                      Locked.Pages.Count == 30 - Edition.FreeTweaks.Length && !Locked.Pages.Any(i => Tweaks.All.Any(t => t.Title == i.Title)) && Tweaks.Live.Count + Catalog.Items.Count() + Locked.Items.Count + Locked.Pages.Count == 250,
+                      Locked.Pages.Count == 30 - Edition.FreeTweaks.Length && !Locked.Pages.Any(i => Tweaks.All.Any(t => t.Title == i.Title)) && Tweaks.Live.Count + Catalog.Items.Count() + Locked.Items.Count + Locked.Pages.Count == 252,
                       Tweaks.Live.Count + " + " + Catalog.Items.Count() + " free, " + Locked.Items.Count + " + " + Locked.Pages.Count + " locked");
             });
             Guard("every registry setting switches on and back", delegate {
@@ -282,7 +313,7 @@ static class SelfTest {
                 using (RegistryKey rk = Reg.Base("HKCU")) using (RegistryKey k = rk.OpenSubKey(TestKey + @"\Sub", true)) k.DeleteValue("x");
                 Reg.DropIfEmpty("HKCU", TestKey + @"\Sub"); bool gone; using (RegistryKey rk = Reg.Base("HKCU")) using (RegistryKey k = rk.OpenSubKey(TestKey + @"\Sub")) gone = k == null;
                 Check("registry: only an empty key is removed", kept && gone, null);
-                Check("power plan: two-die X3D CPUs stay on Balanced, others don't care", Sys.TwoDieX3D("AMD Ryzen 9 7950X3D 16-Core Processor") && Sys.TwoDieX3D("AMD Ryzen 9 9900X3D 12-Core Processor") && !Sys.TwoDieX3D("AMD Ryzen 7 7800X3D 8-Core Processor") && !Sys.TwoDieX3D("AMD Ryzen 5 8400F 6-Core Processor") && !Sys.TwoDieX3D(null), null);
+                Check("power plan: two-die X3D CPUs stay on Balanced, others don't care", Sys.TwoDieX3D("AMD Ryzen 9 7950X3D 16-Core Processor") && Sys.TwoDieX3D("AMD Ryzen 9 9900X3D 12-Core Processor") && Sys.TwoDieX3D("AMD Ryzen 9 7945HX3D 16-Core Processor") && Sys.TwoDieX3D("AMD Ryzen 9 9955HX3D 16-Core Processor") && !Sys.TwoDieX3D("AMD Ryzen 9 9955HX 16-Core Processor") && !Sys.TwoDieX3D("AMD Ryzen 7 7800X3D 8-Core Processor") && !Sys.TwoDieX3D("AMD Ryzen 5 8400F 6-Core Processor") && !Sys.TwoDieX3D(null), null);
             });
             Guard("verdict", delegate {
                 string profile = MainForm.BenchProfile(new string[] { "a", "b" });
@@ -299,6 +330,23 @@ static class SelfTest {
                 FpsVerdict half = FpsVerdict.Of(new List<double[]> { new double[] { 0, 200, 120, 80 }, new double[] { 0, 204, 124, 84 } });
                 Check("report: spread between runs and the before side alone", Math.Abs(up.FpsSd0 - 2) < 0.01 && up.FpsSpread >= up.FpsSd0 && !up.HasTiny
                     && half.Same && half.Before == 2 && Math.Abs(half.Fps0 - 202) < 0.01 && half.HasTiny && Math.Abs(half.Tiny0 - 82) < 0.01, up.FpsSd0 + ", " + half.Fps0 + ", " + half.Tiny0);
+            });
+            Guard("games of the benchmark", delegate {
+                List<PlayGame> three = PlayGame.Choices(new[] { PlayGame.From("RallySeason", "Rally Season") }, null, false), more = PlayGame.Choices(new[] { PlayGame.From("RallySeason", "Rally, Season"), PlayGame.From("CS2", "Counter-Strike 2") }, new[] { PlayGame.From("", ""), PlayGame.From("oldgame", "Old Game") }, true);
+                Check("benchmark: Fortnite, VALORANT and Counter-Strike 2 are always there, other games come after them, none twice", string.Join(",", three.Select(g => g.Id).ToArray()) == ",valorant-win64-shipping,cs2" && string.Join("|", more.Select(g => g.Name).ToArray()) == "Fortnite|VALORANT|Counter-Strike 2|Rally  Season|Old Game", string.Join("|", more.Select(g => g.Name).ToArray()));
+                Check("benchmark: the name of a game never breaks the list of runs or a file name", PlayGame.IdOf("FortniteClient-Win64-Shipping") == "" && PlayGame.IdOf("VALORANT-Win64-Shipping") == PlayGame.Valorant.Id && PlayGame.IdOf("a,b|c:d") == "a_b_c_d" && MainForm.BenchFramesFor(new string((char)65, 64), 60, "").EndsWith("AAAA_60.txt") && MainForm.BenchFramesFor(new string((char)65, 64), 60, "cs2").EndsWith("AAAA_60_cs2.txt"), PlayGame.IdOf("a,b|c:d"));
+                string csv = Path.Combine(Store.Dir, "benchmark.csv"), was = File.Exists(csv) ? File.ReadAllText(csv) : null, set = MainForm.BenchProfile(new[] { "x" });
+                try {
+                    File.WriteAllText(csv, "2026-12-01T12:00:00,150.0,90.0,60.0,11.10,2,9000,3,60," + set + "\r\n");  // a run saved before there was a choice
+                    foreach (string id in new[] { "", "cs2", "", "cs2" }) { MainForm.BenchRun b = new MainForm.BenchRun(); b.Profile = set; b.When = new DateTime(2026, 12, 2); b.Fps = id == "" ? 151 : 300; b.Low1 = 91; b.Secs = 60; b.Game = id; b.GameName = id == "" ? "Fortnite" : "Counter-Strike 2"; MainForm.BenchAdd(b); }
+                    List<MainForm.BenchRun> l = MainForm.BenchLoad(), same = MainForm.Comparable(l);
+                    Check("benchmark: every run keeps its game, old runs are Fortnite, and only runs of one game are compared", l.Count == 5 && l.Count(r => r.Game == "") == 3 && l[2].GameName == "Counter-Strike 2" && same.Count == 2 && same.All(r => r.Game == "cs2") && MainForm.Comparable(l.Take(4).ToList()).Count == 3, l.Count + ", " + same.Count);
+                } finally { if (was == null) File.Delete(csv); else File.WriteAllText(csv, was); }
+                System.Diagnostics.Process me = System.Diagnostics.Process.GetCurrentProcess();
+                Check("benchmark: sees whether the game still runs without opening it", PlayGame.StillRuns(me.ProcessName, me.Id) && !PlayGame.StillRuns(me.ProcessName, -1) && !PlayGame.StillRuns("no_such_game_12345", me.Id), null);
+                int sc = XRay.Scale(); Check("report: the display scale is read", sc >= 100 && sc <= 500, sc + "%");
+                List<string> scenes = three.Concat(more).Select(g => g.Scene).ToList();
+                Check("benchmark: the text of every game fits under the title", scenes.All(s => TextRenderer.MeasureText(s, Theme.Small, new System.Drawing.Size(440, 0), TextFormatFlags.WordBreak).Height <= 36 + 4), scenes.OrderByDescending(s => s.Length).First());
             });
             Guard("measured tweak", delegate {
                 // 3.3.3: what one tweak did on this PC, from the Benchmark history (Verdict.cs, TweakProof)
@@ -326,6 +374,8 @@ static class SelfTest {
                 TweakProof pl = MainForm.ProofOf("t1", again, ids);
                 ids.Remove(pB); TweakProof pm = MainForm.ProofOf("t1", solo, ids);
                 Check("measured: the latest off-then-on test counts; runs without saved settings give nothing", pl != null && pl.Pill == "NO CLEAR GAIN" && pl.Others == 0 && pm == null, pl == null ? "none" : pl.Pill);
+                List<MainForm.BenchRun> mixed = new List<MainForm.BenchRun> { run(pA, 200, 120), run(pA, 202, 122), run(pA, 198, 118), run(pB, 320, 240), run(pB, 322, 241), run(pB, 319, 239) }; foreach (MainForm.BenchRun x in mixed.Skip(3)) x.Game = "cs2";
+                ids[pB] = new HashSet<string> { "x", "t1" }; Check("measured: runs of two games are never a before and an after", MainForm.ProofOf("t1", mixed, ids) == null, null); ids.Remove(pB);
                 // the badge splits the change from the word, and the bars show both sides with the change
                 List<CompareRows.Row> rows = CompareRows.Of(ps.V, false), all3 = CompareRows.Of(ps.V, true), none = CompareRows.Of(FpsVerdict.Of(new List<double[]>()), true);
                 Check("measured: badge and before/after bars", ps.Main == "+10% FPS" && ps.Tag == "PROVEN" && ps.Trend == 1 && pg.Tag == "WITH OTHERS" && pn.Main == "" && pn.Tag == "NO CLEAR GAIN" && pn.Trend == 0
@@ -336,10 +386,33 @@ static class SelfTest {
                 MainForm.BenchIdsSave(pq, new[] { "q1", "q2" }); MainForm.BenchIdsSave(pq, new[] { "q1", "q2" });
                 Dictionary<string, HashSet<string>> back = MainForm.BenchIdsLoad();
                 Check("measured: the tweaks of each set of runs are saved once", back.ContainsKey(pq) && back[pq].SetEquals(new[] { "q1", "q2" }) && File.ReadAllLines(MainForm.BenchIdsFile).Length == 1, null);
-                // the Home coach explains every step it can show
+                // the request for a review: after a week, for two weeks at most, never again once answered
+            {
+                DateTime t = new DateTime(2026, 3, 20);
+                Check("review request: only after a week, two weeks at most, once",
+                    !MainForm.ReviewDue("2026-03-14", "", "0", t) && MainForm.ReviewDue("2026-03-13", "", "0", t) && MainForm.ReviewDue("2026-01-01", "2026-03-07", "0", t)
+                    && !MainForm.ReviewDue("2026-01-01", "2026-03-06", "0", t) && !MainForm.ReviewDue("2026-01-01", "", "1", t) && !MainForm.ReviewDue("", "", "0", t) && !MainForm.ReviewDue("yesterday", "", "0", t), "");
+                Check("review request: the first day is the oldest change, or today",
+                    MainForm.FirstDay(new List<JournalEntry>(), t) == "2026-03-20"
+                    && MainForm.FirstDay(new List<JournalEntry> { new JournalEntry { Time = "2026-02-02 10:00:00" }, new JournalEntry { Time = "2026-01-05 09:00:00" }, new JournalEntry { Time = "x" }, new JournalEntry() }, t) == "2026-01-05", "");
+                string ad = Path.Combine(Path.GetTempPath(), "bt-aim-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(ad);
+                try {
+                    bool noAim = AimApp.InFolder(ad) == null; File.WriteAllText(Path.Combine(ad, "BelieverAim.exe"), "x");
+                    Check("Believer Aim: only an installed one is opened", noAim && AimApp.InFolder(ad) != null && AimApp.InFolder("aim") == null && AimApp.InFolder(null) == null, "");
+                } finally { Directory.Delete(ad, true); }
+            }
+            // the Home coach explains every step it can show
                 string bad = string.Join(", ", MainForm.CoachKeys.Where(k => { string w = MainForm.CoachText(k); return w == null || !w.EndsWith(".") || w.Length > 130; }).ToArray());
                 Check("coach: every step says why it matters, in a short sentence", bad.Length == 0, bad);
                 // 3.3.3 look: Poppins is built into the exe (it must survive the obfuscator) and the headings use it
+                {   // low screens: the window fits, and the buttons of the setup never leave it
+                    System.Drawing.Size lap = MainForm.Fit(new System.Drawing.Size(1240, 800), new System.Drawing.Size(1280, 672)), tiny = MainForm.Fit(new System.Drawing.Size(1240, 800), new System.Drawing.Size(1097, 569)), wide = MainForm.Fit(new System.Drawing.Size(1240, 800), new System.Drawing.Size(1920, 1032));
+                    Check("window: a laptop with 1080 lines at 150% or 175% shows all of it", lap.Height == 672 && tiny.Height == 569 && tiny.Width <= 1097 && wide.Width == 1240 && wide.Height == 800, lap + ", " + tiny + ", " + wide);
+                    using (LowPanel lp = new LowPanel()) {
+                        lp.SetBounds(0, 0, 760, LowPanel.Full); Panel body = new Panel(), next = new Panel(); body.SetBounds(0, 0, 760, 500); next.SetBounds(580, LowPanel.Foot, 180, 44); lp.Controls.Add(body); lp.Controls.Add(next); bool same = next.Top == LowPanel.Foot && body.Top == 0 && lp.Range == 0;
+                        lp.Height = LowPanel.HeightFor(568); bool low = next.Bottom <= lp.Height && lp.Range > 0; lp.Pos = 9999; bool end = body.Bottom <= next.Top && next.Bottom <= lp.Height; lp.Height = LowPanel.Full; Check("setup: on a low screen the buttons stay in sight and the rest scrolls", same && low && end && next.Top == LowPanel.Foot && body.Top == 0, same + ", " + low + ", " + end + ", " + next.Top + ", " + body.Top);
+                    }
+                }
                 Check("look: the Poppins font is built in and every text uses it, with the line height of a text font", Fonts.Loaded == Fonts.Files.Length && Fonts.Has && Theme.Head.Name.StartsWith("Poppins") && Theme.Body.Name.StartsWith("Poppins") && Theme.Body.Height <= Math.Ceiling(Theme.Body.SizeInPoints * 96 / 72 * 1.3) + 1,
                     Fonts.Loaded + " | " + Theme.Head.Name + " | " + Theme.Body.Name);
                 IconChip big = IconChip.For("BENCHMARK", Theme.Dim), risky = IconChip.For("RISKY", Theme.Bad), tag = IconChip.For("NVIDIA", Theme.Dim);
@@ -426,6 +499,11 @@ static class SelfTest {
             });
             Guard("updates", delegate {
                 Check("update check compares versions numerically", Upd.Newer("1.10.0", "1.9.2") && Upd.Newer("1.6", "1.5.9") && !Upd.Newer("1.6.0", "1.6") && !Upd.Newer("1.5.0", "1.6.0"), null);
+                DateTime d0 = new DateTime(2027, 1, 5, 21, 0, 0); string seen = UpdNews.Seen("4.1.0", d0);
+                Check("update page: opens once per version, again after three days", UpdNews.Offer("4.1.0", "", d0) && !UpdNews.Offer("4.1.0", seen, d0.AddDays(2)) && UpdNews.Offer("4.1.0", seen, d0.AddDays(3)) && UpdNews.Offer("4.2.0", seen, d0) && UpdNews.Offer("4.1.0", "4.1.0|x", d0) && !UpdNews.Offer("", "", d0) && !UpdNews.Offer("<b>", "", d0), seen);
+                List<string> nl = UpdNews.Lines("Fixes for version 4.1 of the app. New page!  Third line.\r\n- fourth\n\n" + new string('x', 300) + "\n1\n2\n3\n4\n5");
+                Check("update page: notes become short lines, eight at most", nl.Count == 8 && nl[0] == "Fixes for version 4.1 of the app." && nl[1] == "New page!" && nl[3] == "fourth" && nl[4].Length == 160 && UpdNews.Lines(null).Count == 0, string.Join(" / ", nl.ToArray()));
+                Check("update page: says what is there", UpdNews.Head("4.1.0", "4.0.0", true, false, false)[0] == "Believer Tweaks 4.1.0 is here" && UpdNews.Head("4.1.0", "4.0.0", true, true, false)[1].Contains("no longer supported") && UpdNews.Head("4.0.0", "4.0.0", false, false, false)[0] == "You have the newest version" && UpdNews.Head(null, "4.0.0", false, false, false)[1] == "Not checked yet.", null);
                 Check("update check ignores junk versions", !Upd.Newer("", "1.0") && !Upd.Newer("2.0<x>", "1.0") && !Upd.Newer("abc", "1.0"), null);
                 {
                     string h64 = new string('a', 64);
@@ -528,6 +606,24 @@ static class SelfTest {
                     Check("Fortnite settings: apply keeps encoding and read-only, journals it; restore gives back the exact file", applied && again && back, "applied " + applied + ", again " + again + ", back " + back);
                 } finally { FnConfig.IniPath = oldIni; try { File.SetAttributes(ini, FileAttributes.Normal); } catch { } }
             });
+            Guard("after a Fortnite update", delegate {
+                DateTime day = new DateTime(2026, 12, 17, 13, 0, 0); FnFacts f = new FnFacts { Found = true, IniFound = true, Updated = day, Own = 4 }; f.Set["Rendering mode"] = "DirectX 12"; f.Set["V-Sync"] = "On"; f.Set["FPS limit"] = "-";
+                string now = "", old = ""; Dictionary<string, string> b = FnUpdate.Before(f, ref now, ref old); Check("Fortnite update: the first look only remembers", b == null && now.Contains("V-Sync:On") && old == "" && FnUpdate.Judge(f, b, day).Any(l => l.Id == "settings" && l.Text.StartsWith("Remembered")), now);
+                f.Set["V-Sync"] = "Off"; b = FnUpdate.Before(f, ref now, ref old); Check("Fortnite update: a change by hand between two updates is no finding", b == null && now.Contains("V-Sync:Off"), now + " / " + old);
+                f.Updated = day.AddDays(9); f.Set["V-Sync"] = "On"; f.Set["Rendering mode"] = "Performance"; b = FnUpdate.Before(f, ref now, ref old); FnUpdate.Before(f, ref now, ref old);
+                List<FnLine> r = FnUpdate.Judge(f, b, f.Updated.AddDays(1)); FnLine set = r.First(l => l.Id == "settings");
+                Check("Fortnite update: names what is different from before", set.Level == Finding.Warn && set.Text == "Rendering mode was DirectX 12, is Performance; V-Sync was Off, is On", set.Text);
+                Check("Fortnite update: fresh = play first; no cache advice in Performance mode", r[0].Level == Finding.Info && r[0].Title.Contains("yesterday, 26 December") && r.First(l => l.Id == "shader").Act == "", r[0].Title);
+                f.Set["Rendering mode"] = "DirectX 12"; f.ReadOnly = true; f.Lost.AddRange(new[] { "A", "B", "C", "D" }); r = FnUpdate.Judge(f, b, f.Updated.AddDays(20));
+                Check("Fortnite update: DirectX 12 can clear the cache, read-only and lost settings are told, old changes are not", r.First(l => l.Id == "shader").Act == "clear" && r.First(l => l.Id == "file").Act == "file" && r.First(l => l.Id == "own").Text.EndsWith("and 1 more") && r.First(l => l.Id == "settings").Level == Finding.Ok, string.Join(",", r.Select(l => l.Id + l.Level).ToArray()));
+                Check("Fortnite update: every line fits its row and ends with a full stop", r.Concat(FnUpdate.Judge(f, null, f.Updated)).All(l => l.Title.Length < 60 && (l.Id == "own" || l.Text.Length < 90 && l.Text.EndsWith(".") || l.Id == "settings")), null);
+                Check("Fortnite update: Home names it three days, once", FnUpdate.Due(f, "", f.Updated.AddDays(3)) && !FnUpdate.Due(f, "", f.Updated.AddDays(4)) && !FnUpdate.Due(f, f.Updated.Ticks.ToString(), f.Updated) && !FnUpdate.Due(new FnFacts(), "", day), null);
+                Check("Fortnite update: without the game it says nothing", FnUpdate.Judge(new FnFacts(), null, day).Count == 0, null);
+                string local = Path.Combine(tmp, @"fnup\Local"); string[] made = { @"Local\NVIDIA\DXCache", @"LocalLow\NVIDIA\PerDriverVersion\DXCache", @"Local\AMD\DxCache", @"Local\AMD\DxcCache", @"LocalLow\Intel\ShaderCache" }; foreach (string m in made) Directory.CreateDirectory(Path.Combine(tmp, "fnup", m));
+                List<string> pl = FnUpdate.ShaderPlaces(local); Check("shader cache: the folders of NVIDIA, AMD and Intel are all found, nothing that is not there", pl.Count == 6 && made.All(m => pl.Contains(Path.Combine(tmp, "fnup", m))) && pl[0].EndsWith("D3DSCache"), string.Join(" ", pl.ToArray()));
+                Check("shader cache: a test run deletes nothing", FnUpdate.ClearShaders(delegate { }).StartsWith("!Test run"), null);
+                FnFacts live = FnUpdate.Read(); Check("Fortnite update: reads this PC", !live.Found || live.Updated.Year > 2016, null);
+            });
             Guard("undo keeps every value type", delegate {
                 string key = TestKey + @"\Types"; byte[] bin = { 1, 0, 255 }; string[] list = { "a b", "c" };
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(key)) { k.SetValue("bin", bin, RegistryValueKind.Binary); k.SetValue("list", list, RegistryValueKind.MultiString); k.SetValue("exp", "%SystemRoot%\\x", RegistryValueKind.ExpandString); k.SetValue("big", 5000000000L, RegistryValueKind.QWord); k.SetValue("neg", -1, RegistryValueKind.DWord); }
@@ -542,10 +638,35 @@ static class SelfTest {
                 }
                 Check("the rescue file holds every value type", values == 6 && other == 0 && reg.Contains("\"bin\"=hex:01,00,ff") && reg.Contains("\"list\"=hex(7):61,00,20,00,62,00,00,00,63,00,00,00,00,00") && reg.Contains("\"none\"=-"), values + " values, " + other + " left out");
             });
+            Guard("in use here", delegate {
+                Func<string, UseFact> was = InUse.Fake; List<string> gone = InUse.Known.Where(k => Tweaks.Get(k) == null).ToList(); bool strict = Edition.IsFree;
+                Check("in use: every fact belongs to a setting of the app", !strict || gone.Count == 0, string.Join(", ", gone.ToArray()));
+                Tweak one = new Tweak("zz_one", "x", "One", "d", false, false), two = new Tweak("zz_two", "x", "Two", "d", false, false);
+                Check("in use: a test run never reads this PC", InUse.Of(Tweaks.Get("keys")) == null && InUse.Of(null) == null, null);
+                try {
+                    InUse.Fake = delegate(string id) { return id == "zz_two" ? new UseFact("You have it.", "It stops.") : null; };
+                    string left; List<Tweak> go = InUse.Split(new List<Tweak> { one, two }, out left); string none; int all = InUse.Split(new List<Tweak> { one }, out none).Count;
+                    Check("in use: many at once leaves out what this PC uses and says why", go.Count == 1 && go[0] == one && left.Contains("Two: You have it.") && !left.Contains("One:") && all == 1 && none == "", left);
+                } finally { InUse.Fake = was; }
+                DateTime d = new DateTime(2027, 1, 20);
+                Check("in use: languages, keys, lights and clips", InUse.Languages(1) == null && InUse.Languages(2).Here == "You have 2 keyboard layouts." && InUse.Keys_(false, false, false) == null && InUse.Keys_(true, false, true).Here == "Sticky Keys and Toggle Keys are on right now." && InUse.Lights(0) == null
+                    && InUse.Clips(null, false, d) == null && InUse.Clips(d.AddDays(-90), false, d) == null && InUse.Clips(new DateTime(2027, 1, 5), false, d).Here == "Your last Game Bar clip is from 5 January." && InUse.Clips(null, true, d) != null, null);
+            });
             Guard("sign-in task", delegate {
                 System.Xml.XmlDocument x = new System.Xml.XmlDocument(); x.LoadXml(AutoStart.TaskXml(@"D:\My & <Apps>\a.exe", @"PC\Us&er").Replace("encoding=\"UTF-16\"", "")); string inner = x.InnerText;
                 Check("start with Windows: the task is valid and keeps special characters", inner.Contains(@"D:\My & <Apps>\a.exe") && inner.Contains("--tray") && inner.Contains("HighestAvailable") && inner.Contains(@"PC\Us&er"), null);
                 Check("a second copy never takes the sign-in start from the installed app", SignInTask.MayTake(null) && SignInTask.MayTake(Application.ExecutablePath) && SignInTask.MayTake(@"Z:\gone\a.exe") && !SignInTask.MayTake(Path.Combine(Environment.SystemDirectory, "cmd.exe")), null);
+                System.Xml.XmlDocument nx = new System.Xml.XmlDocument(); nx.LoadXml(UpdWatch.TaskXml(@"D:\My & <Apps>\a.exe", @"PC\Us&er").Replace("encoding=\"UTF-16\"", ""));
+                Check("notice about new versions: the task is valid, starts late and ends by itself", nx.InnerText.Contains("--news") && nx.InnerText.Contains(@"D:\My & <Apps>\a.exe") && nx.InnerText.Contains("PT1M") && nx.InnerText.Contains("PT1H") && UpdWatch.TaskName == Edition.Name + " update notice", null);
+                DateTime nd = new DateTime(2027, 1, 5); Check("notice: only for a newer version, quiet for three days after an answer", UpdWatch.Due("4.1.0", "4.0.0", "", nd) && !UpdWatch.Due("4.0.0", "4.0.0", "", nd) && !UpdWatch.Due("4.1.0", "4.0.0", UpdNews.Seen("4.1.0", nd), nd.AddDays(2)) && UpdWatch.Due("4.1.0", "4.0.0", UpdNews.Seen("4.1.0", nd), nd.AddDays(3)) && !UpdWatch.Due("x", "4.0.0", "", nd), null);
+                string open = Path.Combine(tmp, "open.exe"); File.WriteAllText(open, "x");
+                Check("notice: made by itself only where nobody but an administrator can change the program", UpdWatch.Safe(Path.Combine(Environment.SystemDirectory, "cmd.exe")) && !UpdWatch.Safe(open) && !UpdWatch.Safe(@"Z:\gone\a.exe"), null);
+                string wasAuto = Settings.Get("autostart_exe", ""), wasNote = Settings.Get("upd_note", ""); Settings.Set("upd_note", ""); Settings.Set("autostart_exe", "x"); bool byStart = UpdWatch.On; Settings.Set("upd_note", "0"); bool offStays = !UpdWatch.On; Settings.Set("autostart_exe", ""); Settings.Set("upd_note", "1"); bool byHand = UpdWatch.On;
+                Check("notice: on with the start of the app, on by hand, and off stays off", byStart && offStays && byHand, null); Settings.Set("autostart_exe", wasAuto); Settings.Set("upd_note", wasNote);
+                string wasSeen = Settings.Get("upd_note_seen", ""); int went = 0; UpdateNote un = new UpdateNote("9.9.0"); System.Drawing.Rectangle wa = Screen.PrimaryScreen.WorkingArea; Check("notice: in the middle of the main screen", Math.Abs(un.Left + un.Width / 2 - wa.Left - wa.Width / 2) <= 1 && Math.Abs(un.Top + un.Height / 2 - wa.Top - wa.Height / 2) <= 1, un.Bounds.ToString()); un.Location = new System.Drawing.Point(-3000, 100); un.Go = delegate { went++; }; un.Show(); un.Update_.PerformClick(); bool shut = un.IsDisposed || !un.Visible;
+                Check("notice: Update opens the app once and the window goes", went == 1 && shut && Settings.Get("upd_note_seen", "").StartsWith("9.9.0|"), went + " " + shut); Settings.Set("upd_note_seen", wasSeen);
+                un = new UpdateNote("9.9.0"); un.Location = new System.Drawing.Point(-3000, 100); un.Show(); for (int i = 0; i < 59; i++) un.Tick(false); bool stays = un.Visible; un.Tick(true); for (int i = 0; i < 14; i++) un.Tick(false); stays = stays && un.Visible; un.Tick(false);
+                Check("notice: goes away after a minute, waits while the mouse is on it, and asks again next time", stays && !un.Visible && Settings.Get("upd_note_seen", "") == wasSeen, null);
                 Check("test runs never change sign-in tasks", SignInTask.DevRun && SignInTask.Set("BelieverTweaksSelfTest", "<x/>") != null && !SignInTask.Exists("BelieverTweaksSelfTest"), null);
             });
             Guard("leftovers", delegate {
@@ -560,6 +681,13 @@ static class SelfTest {
                 Reg.Set("HKCU", TestKey, "Extra", 0, RegistryValueKind.DWord); t2[0].Fix.Enable(); bool gone = Reg.Read("HKCU", TestKey, "Extra") == null; t2[0].Fix.Disable();
                 Check("leftovers: a value Windows does not have is removed, and undo brings it back", gone && Reg.Read("HKCU", TestKey, "Extra") == "0", null);
                 Check("fixes: percentages are read from tool output", Fix.Percent("[=====   62.3%") == 62 && Fix.Percent("Verification 7% complete.") == -1 && Fix.Percent("Verification 100 %") == 100 && Fix.Percent("no") == -1, null);
+                // where Fortnite is, and undo after it moved
+                string fnA = Path.Combine(tmp, "FnEmpty"), fnB = Path.Combine(tmp, "FnHere"), fnX = Path.Combine(fnB, @"FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe"); Directory.CreateDirectory(fnA); Directory.CreateDirectory(Path.GetDirectoryName(fnX)); File.WriteAllText(fnX, "x");
+                Check("Fortnite: the first folder that has the game counts, broken entries don't matter", Sys.FnIn(new[] { null, "", "bad|<path>", fnA, fnB, @"C:\nowhere" }) == fnX && Sys.FnIn(new[] { fnA }) == null, Sys.FnIn(new[] { fnA, fnB }));
+                Check("Fortnite: the list of the older launcher is still read", Sys.FnInList("{\"InstallationList\":[{\"InstallLocation\":\"E:\\\\Other\",\"AppName\":\"Sugar\"},{\"InstallLocation\":\"D:\\\\Games\\\\Fortnite\",\"NamespaceId\":\"fn\",\"AppName\":\"Fortnite\"}]}") == @"D:\Games\Fortnite" && Sys.FnInList("{}") == null, null);
+                string fnK = TestKey + @"\Fn", fn1 = @"C:\Old\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe", fn2 = @"D:\New\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe", fn3 = @"D:\Other\Game.exe";
+                Reg.Set("HKCU", fnK, fn2, "~ RUNASADMIN", RegistryValueKind.String); foreach (string e in new[] { fn1, fn2, fn3 }) { Reg.Save("HKCU", fnK, e); Reg.Set("HKCU", fnK, e, "~ OURS", RegistryValueKind.String); }
+                Sys.FnBack(fnK); Check("Fortnite: undo finds every saved place, also after the game moved, and no other game", Reg.Read("HKCU", fnK, fn1) == null && Reg.Read("HKCU", fnK, fn2) == "~ RUNASADMIN" && Reg.Read("HKCU", fnK, fn3) == "~ OURS", Reg.Read("HKCU", fnK, fn2)); Reg.Restore("HKCU", fnK, fn3);
             });
             // 3.5 (PowerPlan.cs): the Believer power plan on a made-up PC. Every way to Windows is replaced, so no real plan is touched.
             Guard("power plan", delegate {
@@ -569,7 +697,7 @@ static class SelfTest {
                 Dictionary<string, Dictionary<string, string>> pc = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase); string active = mine, broken = null; int copies = 0; bool laptop = false;
                 Action fresh = delegate {
                     pc.Clear(); pc[mine] = new Dictionary<string, string> { { min, "5" }, { max, "99" }, { epp, "50" } }; pc[PowerPlan.Balanced] = new Dictionary<string, string> { { min, "5" } }; pc[high] = new Dictionary<string, string> { { min, "100" } };
-                    active = mine; broken = null; copies = 0; laptop = false; Dictionary<string, string> m = Store.Load(Store.BackupFile); m.Remove("power"); m.Remove("power_set"); m.Remove("power_kind"); Store.Save(Store.BackupFile, m); Settings.Set("plan_kind", "basic");
+                    active = mine; broken = null; copies = 0; laptop = false; Dictionary<string, string> m = Store.Load(Store.BackupFile); m.Remove("power"); m.Remove("power_set"); m.Remove("power_kind"); m.Remove("power_ver"); Store.Save(Store.BackupFile, m); Settings.Set("plan_kind", "basic");
                 };
                 Func<string, string> saved = delegate(string k) { string v; return Store.Load(Store.BackupFile).TryGetValue(k, out v) ? v : null; };
                 Func<bool> untouched = delegate { return pc[mine].Count == 3 && pc[mine][min] == "5" && pc[mine][max] == "99" && pc[mine][epp] == "50"; };
@@ -588,6 +716,10 @@ static class SelfTest {
                     Check("power plan: a switch by Windows is noticed and repaired without a new copy", held && lost && active == PowerPlan.Ours && copies == 1 && saved("power") == mine, "copies " + copies);
                     PowerPlan.Off(); Check("power plan: switching off brings the own plan back and deletes the copy", clean(), active);
                     foreach (string how in new[] { "copy", "write", "activate" }) { fresh(); broken = how; bool threw = false; try { PowerPlan.On(); } catch { threw = true; } Check("power plan: nothing stays behind when it fails (" + how + ")", threw && clean(), active); }
+                    string epp1 = epp.Substring(0, epp.Length - 1) + "4", min1 = min.Substring(0, min.Length - 1) + "d";
+                    fresh(); pc[mine][epp1] = "50"; PowerPlan.On(); Check("power plan: P-cores and E-cores both get the values", pc[PowerPlan.Ours][epp] == "0" && pc[PowerPlan.Ours][epp1] == "0" && pc[mine][epp1] == "50", null);
+                    Dictionary<string, string> tm = Store.Load(Store.BackupFile); tm.Remove("power_ver"); Store.Save(Store.BackupFile, tm); pc[PowerPlan.Ours][epp1] = "50"; pc[PowerPlan.Ours][min1] = "5"; pc[PowerPlan.Ours][min] = "20"; PowerPlan.TopUp(); bool topped = pc[PowerPlan.Ours][epp1] == "0" && pc[PowerPlan.Ours][min1] == "5" && saved("power_ver") == "3";
+                    pc[PowerPlan.Ours][epp1] = "50"; PowerPlan.TopUp(); Check("power plan: a copy made by 3.5.0 gets the missing values once, changes by hand stay", topped && pc[PowerPlan.Ours][epp1] == "50" && pc[mine][epp1] == "50", null);
                     fresh(); laptop = true; PowerPlan.On(); Check("power plan: a laptop keeps its own minimum processor state", pc[PowerPlan.Ours][min] == "5" && pc[PowerPlan.Ours][epp] == "0", null);
                     fresh(); active = high; Dictionary<string, string> old = Store.Load(Store.BackupFile); old["power"] = mine; old["power_set"] = high; Store.Save(Store.BackupFile, old);
                     bool oldHolds = PowerPlan.Holds(); PowerPlan.Off(); bool oldBack = active == mine && saved("power") == null && pc.ContainsKey(high);

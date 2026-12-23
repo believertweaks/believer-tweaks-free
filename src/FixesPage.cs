@@ -72,7 +72,7 @@ partial class MainForm {
 
     void BuildFixes() {
         Panel p = NewPage("Fixes", "When something is broken: one button each. Nothing runs by itself."); fixPage = (PageView)p;
-        loCard = Card(24, 92, 742, 140); p.Controls.Add(loCard);
+        BuildFnCard(p); loCard = Card(24, 180, 742, 140); p.Controls.Add(loCard);
         IconBox ib = new IconBox("check"); ib.Tint = Theme.Ice; ib.BackColor = Color.Transparent; ib.SetBounds(20, 18, 36, 36); loCard.Controls.Add(ib);
         Lbl(loCard, "Leftovers of other tweak tools", Theme.Head, Theme.Text, 69, 14, 420, 24);
         loState = Lbl(loCard, "Checking...", Theme.Small, Theme.Dim, 70, 40, 600, 18); Fluid.Set(loState, "W");
@@ -87,7 +87,7 @@ partial class MainForm {
         add("renew", "net", "net", "Renew the connection", "Lag or “no internet” that a restart of the PC would fix.", "Renew the connection now?\r\n\r\nThe internet drops for a few seconds. Do not do this in the middle of a match.", Fix.Renew);
         add("netreset", "route", "net", "Reset the network settings", "For a connection that other tools or VPNs have broken. Needs a restart.", "Reset the Windows network settings?\r\n\r\nWinsock and TCP/IP go back to the Windows standard. A fixed IP address, VPN programs and network tweaks have to be set up again. This cannot be undone, and the PC needs a restart.", Fix.ResetNet);
         add("gpu", "gpu", "gpu", "Restart the graphics driver", "Flicker, a black game window, or FPS that stay low until a restart.", "Restart the graphics driver?\r\n\r\nClose your game and other programs that use the graphics card first. The screen goes black for a few seconds.", Fix.RestartGpu);
-        add("shader", "clean", "fps", "Clear the shader cache", "Stutter or broken textures after a driver update. The next game start takes longer.", "Clear the shader cache?\r\n\r\nClose your game first. The graphics driver builds the cache again, so the first match after this may stutter.", delegate(Action<string> say) { say("Deleting..."); long n = CleanBytes("GPU shader cache"); return "Cleared: " + Sys.Mb(n) + "."; });
+        add("shader", "clean", "fps", "Clear the shader cache", "Stutter or broken textures after an update of the game or the driver. The next game start takes longer.", "Clear the shader cache?\r\n\r\nClose Fortnite and the Epic Games Launcher first. The graphics driver builds the cache again, so the first match after this may stutter.", FnUpdate.ClearShaders);
         add("sound", "sound", "gamemode", "Restart Windows sound", "No sound, no microphone, or crackling in the game.", "Restart Windows sound?\r\n\r\nSound stops for a moment. Some programs need to be opened again to play sound.", Fix.Sound);
         add("clock", "latency", "system", "Set the clock", "A wrong clock breaks the Epic sign-in and matchmaking.", null, Fix.Clock);
         add("taskbar", "system", "system", "Repair the taskbar and icons", "White icons, a stuck taskbar or Start menu.", "Restart the taskbar?\r\n\r\nOpen folder windows close. Programs and games stay open.", Fix.Taskbar);
@@ -99,7 +99,7 @@ partial class MainForm {
     List<KeyValuePair<Leftover, string>> loFound = new List<KeyValuePair<Leftover, string>>();
     void FixScan() {
         if (loBusy) return; loBusy = true; loState.Text = "Checking..."; loState.ForeColor = Theme.Dim; List<KeyValuePair<Leftover, string>> res = null;
-        Bg(delegate { res = Leftovers.Scan(); return null; }, delegate(string err) { loBusy = false; loDone = true; loFound = res ?? new List<KeyValuePair<Leftover, string>>(); FixShow(); if (err != null) loState.Text = err; });
+        Bg(delegate { FnLook(); res = Leftovers.Scan(); return null; }, delegate(string err) { loBusy = false; loDone = true; loFound = res ?? new List<KeyValuePair<Leftover, string>>(); FixShow(); if (err != null) loState.Text = err; });
     }
 
     // Deletes what the cleanup item with this name holds; returns the bytes freed. Files in use are skipped.
@@ -111,6 +111,7 @@ partial class MainForm {
 
     void FixShow() { if (fixPage != null) Design(fixPage, FixShowNow); }
     void FixShowNow() {
+        FnShow(); loCard.Top = fnCard.Bottom + 12;
         int bad = loFound.Count(k => k.Value != null);
         if (loDone) { loState.Text = bad == 0 ? "All good: " + Leftovers.All.Count + " settings that other tools often break are fine." : bad == 1 ? "1 setting holds this PC back. Put back the Windows standard:" : bad + " settings hold this PC back. Put back the Windows standard:"; loState.ForeColor = bad == 0 ? Theme.Good : Theme.Warn; }
         List<RowList.Row> rows = new List<RowList.Row>();

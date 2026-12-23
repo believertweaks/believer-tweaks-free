@@ -26,10 +26,10 @@ static class Prompt {
 }
 
 partial class MainForm {
-    static readonly string[] PageKeys = { "home", "check", "tweaks", "library", "bench", "clean", "startup", "fixes", "backups", "pro", "account", "settings" };
-    string[] navNames = { "Home", "PC Check", "Tweaks", "Tweak Library", "Benchmark", "Cleanup", "Startup", "Fixes", "Undo", "Get Pro", "Account", "Settings" };
+    static readonly string[] PageKeys = { "home", "check", "tweaks", "library", "bench", "clean", "startup", "fixes", "backups", "pro", "account", "settings", "update" };
+    string[] navNames = { "Home", "PC Check", "Tweaks", "Tweak Library", "Benchmark", "Cleanup", "Startup", "Fixes", "Undo", "Get Pro", "Account", "Settings", "Update" };
     // The menu: the name of a group, then its pages.
-    static readonly string[][] sideMenu = { new[] { "General", "home", "check", "fixes", "backups", "settings" }, new[] { "Tools", "bench", "pro" }, new[] { "Optimizations", "tweaks", "library", "clean", "startup" } };
+    static readonly string[][] sideMenu = { new[] { "General", "update", "home", "check", "fixes", "backups", "settings" }, new[] { "Tools", "bench", "pro" }, new[] { "Optimizations", "tweaks", "library", "clean", "startup" } };
     string[] navKeys = PageKeys;
     Label lblHomeTitle, lblCount, lblEdition, accMsg, devNote, lblAcc;
     bool profBusy;
@@ -38,11 +38,11 @@ partial class MainForm {
     Field txtPromo; ListView lvDev; Panel pnlIn, pnlOut; ApiResult lastMe, lastDev;
 
     public MainForm() {
-        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ClientSize = StartSize(); MinimumSize = new Size(WinW, 700);  // the Pro sidebar needs this height
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ClientSize = StartSize(); MinimumSize = new Size(WinW, MinH);  // a laptop with 1080 lines at 150% has 672 of them for a window
         BackColor = Theme.Bg; DoubleBuffered = true; Text = Edition.Name;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         BuildChrome(); BuildHome(); BuildCheck();
-        BuildFreeTweaks(); BuildLibrary(); BuildBench(); BuildClean(); BuildStartup(); BuildFixes(); BuildBackups(); BuildProPage(); BuildAccount(); BuildSettings();
+        BuildFreeTweaks(); BuildLibrary(); BuildBench(); BuildClean(); BuildStartup(); BuildFixes(); BuildBackups(); BuildProPage(); BuildAccount(); BuildSettings(); BuildUpdate();
         foreach (Panel pg in pages) foreach (Control ctl in pg.Controls) ctl.Left += 16;  // pages are written from x = 24, Fluid counts from 40
         BuildGate(); Polish(this); Relayout(); GoTo(0); UpdateCount(); UpdateEdition();
 
@@ -51,14 +51,14 @@ partial class MainForm {
         Timer pcT = new Timer(); pcT.Interval = 4000; pcT.Tick += delegate { pcT.Stop(); pcT.Dispose(); if (checkLast == null) RunCheck(); }; pcT.Start();  // PC Check runs once soon after start
         if (GateNeeded) ShowGate(); else if (NoProNeeded) ShowNoPro();
         else FirstStartSteps();
-        if (Prefs.Anim) { Opacity = 0; Shown += delegate { Anim.Run(this, "fade", 320, delegate(float t) { Opacity = t; }, delegate { Opacity = 1; }); }; }
+        if (Prefs.Anim) { Opacity = 0; Shown += delegate { Anim.Run(this, "fade", 160, delegate(float t) { Opacity = t; }, delegate { Opacity = 1; }); }; }
         if (Interrupted.Report != null) SetStatus(Interrupted.Report);
         else if (Journal.Pending() > 0) SetStatus("A previous change was interrupted. Open the Undo page to review or revert it.");
     }
 
     // ---------------------------------------------------------------- window frame
     // Sidebar with three named groups (sideMenu above) and the account card at its bottom. Pages are drawn up for an 840 px wide area and follow the window (Fluid.cs).
-    public const int SideW = 212, WinW = SideW + 840, WinH = 720, TopH = 58;
+    public const int SideW = 212, WinW = SideW + 840, WinH = 720, MinH = 560, TopH = 58;
     ToolTip navTip;
 
     void BuildChrome() {
@@ -88,6 +88,7 @@ partial class MainForm {
             b.Click += delegate { GoTo(idx); }; navs.Add(b); side.Controls.Add(b);
             if (navKeys[i] == "account") { b.Profile = true; b.SetBounds(12, WinH - 64, SideW - 25, 52); navAccount = b; }
             if (navKeys[i] == "pro") b.Lit = Theme.Accent;
+            if (NavHidden(navKeys[i])) b.Visible = false;  // UpdatePage.cs
         }
         BuildSearch(); BuildDiscordNav(top);
         UpdateSideProfile();
@@ -146,6 +147,7 @@ partial class MainForm {
         if (key == "fixes") FixesOpen();
         if (key == "account") RefreshAccountView();
         if (key == "library") LibOpen();
+        if (key == "pro") PlanOpen();  // PlanPage.cs
         if (key == "home" && changed) { RefreshChecklist(); RefreshHomeResults(); }
     }
 
@@ -205,6 +207,7 @@ void StartBackground() {
             try { BeginInvoke((MethodInvoker)delegate { hw = h; }); } catch { }
             PcParts parts = PcParts.Read(h);
             try { BeginInvoke((MethodInvoker)delegate { pcParts = parts; HomeMonitorText(); }); } catch { }
+            try { BeginInvoke((MethodInvoker)delegate { if (navKeys[Math.Max(0, pages.FindIndex(x => x.Visible))] == "pro") PlanOpen(); }); } catch { }  // the page was open before the parts were known
         });
         if (License.Enforced) {
             License.LoadCached(); UpdateEdition();
@@ -214,7 +217,7 @@ void StartBackground() {
                 Bg(delegate { return License.Sync(); }, delegate(string msg) { if (msg != null) SetStatus(msg); UpdateEdition(); RefreshAccountView(); if (GateNeeded && !gate.Visible) ShowGate(); else if (NoProNeeded) ShowNoPro(); else if (gate.Visible && gateView == "nopro") HideGate(); });
             }
         }
-        if (!Quiet) Bg(delegate { AutoStart.Refresh(); return null; }, delegate(string m) { });  // Tray.cs
+        if (!Quiet) Bg(delegate { AutoStart.Refresh(); UpdWatch.Refresh(); return null; }, delegate(string m) { });  // Tray.cs
     }
 
     // ---------------------------------------------------------------- Home
@@ -422,7 +425,7 @@ void StartBackground() {
             if (Api.Access == null && Api.Refresh == null) return kind == "buy" ? Api.Base + "/buy" : kind == "upgrade" ? Api.Base + "/buy?tier=premium" : "Sign in with the Discord account that has your subscription.";
             ApiResult r = Api.Call("POST", "/api/billing/link", Body("kind", kind), true);
             if (r.Ok && Api.S(r.Json, "url").StartsWith(Api.Base + "/")) return Api.S(r.Json, "url");
-            if (r.Status == 401 && kind == "buy") return Api.Base + "/buy";
+            if (r.Status == 401 && (kind == "buy" || kind == "upgrade")) return Api.Base + (kind == "buy" ? "/buy" : "/buy?tier=premium");
             return Api.Explain(r);
         }, delegate(string s) {
             if (!s.StartsWith(Api.Base + "/")) { SetStatus(s); return; }

@@ -26,12 +26,12 @@ partial class MainForm {
     void OpenUnlock(string plan) {
         GoTo(Array.IndexOf(navKeys, "pro"));
         if (License.Has("apply_tweaks")) { UnlockNow(); return; }
-        SetStatus("This is in " + plan + ". Press Get Pro: after paying, the full app installs right here.");
+        SetStatus("This is in " + plan + ". Press Get " + plan + ": after paying, the full app installs right here.");
     }
 
-    // Get Pro: the plans in the browser, then this app waits for the plan to arrive.
-    void BuyAndWait() {
-        OpenCheckout();
+    // Get Plus, Get Premium: the plans in the browser, then this app waits for the plan to arrive.
+    void BuyAndWait(string kind) {
+        OpenBillingPage(kind, "Finish the payment in the browser. This app looks for the new plan by itself and then offers the install.");
         if (!Api.Configured || (Api.Access == null && Api.Refresh == null)) return;  // signed out: the page asks for Discord first
         unlockUntil = DateTime.UtcNow.AddMinutes(20); unlockAsked = false;
         if (unlockPoll == null) {

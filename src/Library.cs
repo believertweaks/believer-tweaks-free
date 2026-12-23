@@ -71,7 +71,7 @@ partial class MainForm {
         List<Tweak> av = LibAvailable(null); int on = av.Count(t => t.IsOn());
         libRing.Set(on, av.Count);
         libHead.Text = on == 0 ? av.Count + (av.Count == 1 ? " setting can change on this PC" : " settings can change on this PC") : on + " of " + av.Count + (av.Count == 1 ? " setting on" : " settings on");
-        int rec = av.Count(t => t.Rec && !t.IsOn());
+        int rec = av.Count(t => t.Rec && !t.IsOn() && !InUse.Quick(t));
         libLine.Text = rec > 0 ? (rec == 1 ? "1 recommended setting is still off" : rec + " recommended settings are still off") : "Everything recommended is on";
         foreach (ChipBtn b in libChipBtns) {
             List<Tweak> l = LibAvailable(b.Key);
@@ -151,13 +151,13 @@ partial class MainForm {
         List<Tweak> cand = LibAvailable(cat).Where(t => t.Rec && !t.IsOn()).ToList();
         if (cand.Count > 0 && !CanApply(cand[0])) { NeedPro("Applying tweaks"); return; }
         Cursor = Cursors.WaitCursor;
-        List<Tweak> todo = cand.Where(t => CanApply(t) && t.WhyNot() == null).ToList();
+        string left; List<Tweak> todo = InUse.Split(cand.Where(t => CanApply(t) && t.WhyNot() == null).ToList(), out left);
         Cursor = Cursors.Default;
         string title = Catalog.Cat(cat).Title;
-        if (todo.Count == 0) { SetStatus("No recommended changes available in " + title + " on this PC."); return; }
+        if (todo.Count == 0) { SetStatus(left.Length > 0 ? "Nothing was changed in " + title + ": this PC uses what is left. Switch it on by hand if you want it." : "No recommended changes available in " + title + " on this PC."); return; }
         // The text of the question before a whole category is applied.
         string names = string.Join("\r\n", todo.Take(20).Select(t => "• " + t.Title).ToArray()) + (todo.Count > 20 ? "\r\nand " + (todo.Count - 20) + " more" : "");
-        if (Msg.Show(this, "Apply " + todo.Count + " recommended setting(s) in " + title + "?\r\n\r\n" + names + "\r\n\r\nReview your backups before applying these settings.", "Believer Tweaks", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (Msg.Show(this, "Apply " + todo.Count + " recommended setting(s) in " + title + "?\r\n\r\n" + names + left + "\r\n\r\nReview your backups before applying these settings.", "Believer Tweaks", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         string restoreNote;
         if (!ConfirmOnUI(out restoreNote)) return;
         Cursor = Cursors.WaitCursor;

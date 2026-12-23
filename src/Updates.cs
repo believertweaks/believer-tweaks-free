@@ -1,5 +1,5 @@
 ﻿// Update check: asks the license server (/api/version) for the newest version a few seconds after start and every 6 hours.
-// Nothing is downloaded by itself: a newer version shows an "UPDATE" badge. When the user presses "Update now", the
+// Nothing is downloaded by itself: a newer version shows the page "Update" (UpdatePage.cs) and a badge. When the user presses "Update now", the
 // installer is downloaded over https, its SHA-256 must equal the one the server reports, and it runs silently
 // ("/S /run": it closes this app, installs over it and opens the new version). Without a hash from the server the
 // download page opens in the browser instead. The app keeps working on an old version; reverting always works.
@@ -151,36 +151,17 @@ partial class MainForm {
             SetInvite(updDiscord);
             bool newer = Upd.Newer(updLatest, AppInfo.Version);
             lblUpdate.Visible = newer; if (newer) lblUpdate.Text = "UPDATE " + updLatest;
+            UpdFound(newer);
             if (!newer) { if (manual) SetStatus("You have the latest version (" + AppInfo.Version + ")."); return; }
-            if (manual || updOld) ShowUpdate();
-            else SetStatus("Believer Tweaks " + updLatest + " is available. Click UPDATE at the top to install it.");
+            if (manual || upWanted) { upWanted = false; ShowUpdate(); return; }
+            SetStatus("Believer Tweaks " + updLatest + " is available. Open Update in the menu to install it."); UpdOffer(); UpdTrayNote();
         });
-    }
-
-    void ShowUpdate() {
-        if (string.IsNullOrEmpty(updLatest)) return;
-        if (updInstalling) { SetStatus("The update is already downloading."); return; }
-        string text = "Believer Tweaks " + updLatest + " is available. You have " + AppInfo.Version + ".";
-        if (updOld) text += "\r\n\r\nYour version is no longer supported. Please update and review your changes on the Undo page.";
-        if (!string.IsNullOrEmpty(updNotes)) text += "\r\n\r\nWhat's new:\r\n" + updNotes;
-        if (Upd.CanInstall(updUrl, updSha)) {
-            text += "\r\n\r\nUpdate now? The app downloads the new version, checks it, installs it and opens again (about a minute). Your tweaks, backups and settings stay.";
-            if (Msg.Show(this, text, "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) InstallUpdate();
-            return;
-        }
-        bool link = !string.IsNullOrEmpty(updUrl) && updUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && Uri.IsWellFormedUriString(updUrl, UriKind.Absolute);
-        if (!link) { Msg.Show(this, text + "\r\n\r\nDownload it from the Believer Tweaks website.", "Update available", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-        text += "\r\n\r\nOpen the download page in your browser?\r\n" + updUrl;
-        if (Msg.Show(this, text, "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) {
-            if (!OpenUrl(updUrl)) SetStatus("Could not open the browser. Open this address yourself: " + updUrl);
-        }
     }
 
     void InstallUpdate() {
         string url = updUrl, sha = updSha, ver = updLatest;
-        updInstalling = true; lblUpdate.Text = "UPDATING...";
+        updInstalling = upRun = true; upPct = 0; upErr = ""; lblUpdate.Text = "UPDATING..."; UpShow();
         SetStatus("Downloading Believer Tweaks " + ver + "...");
-        string page = updPage != null && updPage.StartsWith("https://") ? updPage : url;
         Thread t = new Thread(delegate() {
             string err = null, file = null;
             try {
@@ -193,17 +174,15 @@ partial class MainForm {
                     url = Api.S(r.Json, "url"); sha = Api.S(r.Json, "sha256");
                 }
                 file = Upd.Download(url, delegate(int pc) {
-                    if (pc >= 0) try { BeginInvoke((MethodInvoker)delegate { SetStatus("Downloading Believer Tweaks " + ver + ": " + pc + "%"); }); } catch { }
+                    if (pc >= 0) try { BeginInvoke((MethodInvoker)delegate { SetStatus("Downloading Believer Tweaks " + ver + ": " + pc + "%"); upPct = pc; UpShow(); }); } catch { }
                 });
             } catch (Exception ex) { err = "The download failed: " + ex.Message; }
             try {
                 BeginInvoke((MethodInvoker)delegate {
                     if (err == null) err = RunInstaller(file, sha, ver);
                     if (err == null) return;
-                    updInstalling = false; lblUpdate.Text = "UPDATE " + ver;
-                    SetStatus(err);
-                    if (Msg.Show(this, err + "\r\n\r\nOpen the download page in your browser instead?", "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes && !OpenUrl(page))
-                        SetStatus("Could not open the browser. Open this address yourself: " + page);
+                    updInstalling = upRun = false; lblUpdate.Text = "UPDATE " + ver; upErr = err; SetStatus(err);
+                    ShowUpdate();  // says what went wrong and offers the browser
                 });
             } catch { }
         });

@@ -8,6 +8,40 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
+// The middle of the setup and of the X-Ray. On a low screen its row of buttons stays at the bottom of the window and what is above
+// scrolls with the wheel, so nobody gets stuck on a page whose buttons are below the edge of the screen.
+class LowPanel : Panel {
+    public const int Full = 590, Foot = 526, TopY = 90;  // as drawn: the height, where the buttons begin, and where the panel sits in the window
+    readonly Dictionary<Control, int> drawn = new Dictionary<Control, int>(); Panel strip; Label hint; int pos; bool busy;
+    public LowPanel() { BackColor = Theme.Bg; DoubleBuffered = true; }
+    public static int HeightFor(int window) { return Math.Min(Full, window - TopY - 4); }
+    int Over { get { return Math.Max(0, Full - Height); } }
+    public int Range { get { int end = 0; foreach (KeyValuePair<Control, int> k in drawn) if (k.Value < Foot && k.Key.Visible) end = Math.Max(end, k.Value + k.Key.Height); return Over == 0 ? 0 : Math.Max(0, end - (Foot - Over)); } }
+    public int Pos { get { return pos; } set { pos = Math.Max(0, Math.Min(Range, value)); Place(); } }
+    void Place() {
+        if (busy) return; busy = true;
+        try {
+            int over = Over, range = Range; pos = Math.Min(pos, range); SuspendLayout();
+            foreach (KeyValuePair<Control, int> k in drawn) { int y = k.Value >= Foot ? k.Value - over : k.Value - pos; if (k.Key.Top != y) k.Key.Top = y; }
+            if (over > 0 && drawn.Count > 0) {
+                if (strip == null || strip.IsDisposed) {
+                    strip = new Panel(); strip.BackColor = Theme.Bg; hint = new Label(); hint.AutoSize = false; hint.TextAlign = ContentAlignment.MiddleCenter; hint.Font = Theme.Small; hint.ForeColor = Theme.Dim; hint.Text = "Scroll down for more"; strip.Controls.Add(hint);
+                    strip.Paint += delegate(object o, PaintEventArgs e) { if (Range > 0) using (SolidBrush b = new SolidBrush(Theme.Border)) e.Graphics.FillRectangle(b, 0, 0, strip.Width, 1); }; Controls.Add(strip);
+                }
+                strip.SetBounds(0, Foot - over, Width, Height - (Foot - over)); hint.SetBounds(200, 8, Width - 400, 34); hint.Visible = pos < range; strip.Visible = true; strip.BringToFront(); strip.Invalidate();
+                foreach (KeyValuePair<Control, int> k in drawn) if (k.Value >= Foot) k.Key.BringToFront();
+            } else if (strip != null && !strip.IsDisposed) strip.Visible = false;
+            ResumeLayout();
+        } finally { busy = false; }
+    }
+    protected override void OnControlAdded(ControlEventArgs e) { base.OnControlAdded(e); if (busy) return; if (drawn.Count == 0) pos = 0; drawn[e.Control] = e.Control.Top; Place(); }
+    protected override void OnControlRemoved(ControlEventArgs e) { base.OnControlRemoved(e); drawn.Remove(e.Control); if (drawn.Count == 0) pos = 0; }
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Place(); }
+    protected override void OnMouseWheel(MouseEventArgs e) { HandledMouseEventArgs h = e as HandledMouseEventArgs; if (h != null) h.Handled = true; if (Range > 0) Pos = pos - e.Delta * 60 / 120; }
+    // The keyboard reached something above or below what is visible.
+    public void Show(Control c) { int y = PointToClient(c.PointToScreen(Point.Empty)).Y, end = Foot - Over; Control own = c; while (own != null && own.Parent != this) own = own.Parent; int at; if (own == null || !drawn.TryGetValue(own, out at) || at >= Foot) return; if (y < 0) Pos = pos + y - 20; else if (y + c.Height > end) Pos = pos + y + c.Height - end + 20; }
+}
+
 partial class MainForm {
     bool full, fullWhole; Rectangle normalBounds;
     Panel sidePanel, topPanel; Label btnClose, btnMax, btnMin;
@@ -26,7 +60,11 @@ partial class MainForm {
         Rectangle wa = Screen.PrimaryScreen.WorkingArea; int w = 1240, h = 800;
         string[] p = Settings.Get("win_size", "").Split('x'); int pw, ph;
         if (p.Length == 2 && int.TryParse(p[0], out pw) && int.TryParse(p[1], out ph)) { w = pw; h = ph; }
-        return new Size(Math.Max(WinW, Math.Min(w, wa.Width - 40)), Math.Max(700, Math.Min(h, wa.Height - 40)));
+        return Fit(new Size(w, h), wa.Size);
+    }
+    // On a low screen the window takes all of its height: every line counts there.
+    internal static Size Fit(Size want, Size screen) {
+        return new Size(Math.Max(WinW, Math.Min(want.Width, screen.Width - 40)), Math.Max(MinH, Math.Min(want.Height, screen.Height - (screen.Height < 780 ? 0 : 40))));
     }
     void SaveSize() { if (!full && !Quiet && WindowState == FormWindowState.Normal) Settings.Set("win_size", ClientSize.Width.ToString(CultureInfo.InvariantCulture) + "x" + ClientSize.Height.ToString(CultureInfo.InvariantCulture)); }
 
@@ -121,10 +159,10 @@ partial class MainForm {
 
     // Sidebar: the groups from the top, the account card at the bottom. The rows get closer in a low window, so every page stays in sight.
     void LaySidebar(int h) {
-        sidePanel.Height = h; sideCaps.Clear(); const int top = 64, cap = 26; int tab = 0, y = top, n = sideMenu.Sum(m => m.Length - 1), step = Math.Max(24, Math.Min(35, (h - top - 76 - sideMenu.Length * cap) / n));
+        sidePanel.Height = h; sideCaps.Clear(); bool low = h < 690; int top = low ? 54 : 64, cap = low ? 19 : 26, tab = 0, y = top, n = sideMenu.Sum(m => m.Skip(1).Count(k => !NavHidden(k))), step = Math.Max(19, Math.Min(35, (h - top - (low ? 68 : 76) - sideMenu.Length * cap) / n));
         foreach (string[] m in sideMenu) {
-            sideCaps.Add(new KeyValuePair<string, int>(m[0], y + 8)); y += cap;
-            foreach (string k in m.Skip(1)) { NavBtn b = navs[Array.IndexOf(navKeys, k)]; b.SetBounds(12, y, SideW - 25, step - 2); b.TabIndex = tab++; y += step; }
+            sideCaps.Add(new KeyValuePair<string, int>(m[0], y + (low ? 4 : 8))); y += cap;
+            foreach (string k in m.Skip(1).Where(x => !NavHidden(x))) { NavBtn b = navs[Array.IndexOf(navKeys, k)]; b.SetBounds(12, y, SideW - 25, step - 2); b.TabIndex = tab++; y += step; }
         }
         if (navAccount != null) { navAccount.TabIndex = tab; navAccount.Top = h - 64; }
         sidePanel.Invalidate();
@@ -144,7 +182,7 @@ partial class MainForm {
         }
         if (xr != null) {
             foreach (Control c in xr.Controls) { Point p = DrawnAt(c); bool btn = p.X >= WinW - 90; c.Location = new Point(p.X + (btn ? w - WinW : (w - WinW) / 2), p.Y + (btn ? 0 : Math.Max(0, (h - WinH) / 2))); }
-            xr.SetBounds(0, 0, w, h);
+            xr.SetBounds(0, 0, w, h); if (xrBody != null) xrBody.Height = LowPanel.HeightFor(h);
         }
     }
 

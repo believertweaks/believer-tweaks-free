@@ -163,7 +163,8 @@ static class PcCheck {
             return new Finding("ram", Finding.Info, "Memory at standard speed", kind + " runs at " + cfg + " MT/s, the standard speed without XMP / EXPO. If the box of your memory says a higher speed, turn XMP / EXPO on in the BIOS.");
         return new Finding("ram", Finding.Ok, "Memory speed", kind + " runs at " + cfg + " MT/s.");
     }
-    static Finding Ram(bool laptop) {
+    static Finding Ram(bool laptop) { int now, rated; return Ram(laptop, out now, out rated); }
+    static Finding Ram(bool laptop, out int now, out int rated) {
         int type = 0, cfg = 0, speed = 0; string part = "";
         try {
             using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\cimv2", "SELECT * FROM Win32_PhysicalMemory"))
@@ -176,6 +177,7 @@ static class PcCheck {
                 }
         } catch { }
         if (cfg == 0) cfg = speed;
+        now = cfg * ((type == 26 && cfg < 1800) || (type == 34 && cfg < 3000) ? 2 : 1); rated = Math.Max(speed, RatedFromPart(part, type));
         Finding f = RamVerdict(type, cfg, speed, part, laptop);
         if (f.Level >= Finding.Info && f.Title != "Memory speed") f.Action = "How to";
         return f;
@@ -242,7 +244,7 @@ static class PcCheck {
             if (Sys.GpuCount() >= 2 && gpus.Any(x => Discrete(x.Name))) {
                 string v = Reg.Read("HKCU", @"Software\Microsoft\DirectX\UserGpuPreferences", fn) ?? "";
                 if (v.Contains("GpuPreference=2")) r.Add(new Finding("gpu", Finding.Ok, "Fortnite's graphics card", "Windows starts Fortnite on the high-performance graphics card."));
-                else { Finding f = new Finding("gpu", Finding.Warn, "Fortnite may start on the weak graphics", "This PC has " + Sys.GpuCount() + " graphics adapters and Fortnite has no choice set, so Windows may run it on the built-in one."); f.Action = Edition.IsFree ? "How to" : "Fix"; r.Add(f); }
+                else { Finding f = new Finding("gpu", Finding.Warn, "Fortnite may start on the weak graphics", "This PC has " + Sys.GpuCount() + " graphics adapters and Fortnite has no choice set, so Windows may run it on the built-in one."); f.Action = "Fix"; r.Add(f); }  // "gpupref" is in every edition since 3.3.2
             }
             string media = MediaOf(fn[0]);
             if (media == "HDD") { Finding f = new Finding("fnhdd", Finding.Warn, "Fortnite is on a hard drive", "Fortnite is installed on a hard disk (HDD). Expect long loading and textures that appear late. An SSD fixes both."); f.Action = "How to"; r.Add(f); }

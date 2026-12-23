@@ -1,10 +1,16 @@
 ﻿// Link to our Discord community, shown to everyone: in the top bar, on the sign-in screen and in Account.
 // The server sends the invite (FN_DISCORD_INVITE) in /api/version; it is cached so the link also shows offline.
 // Only Discord invite links are kept, and the link only appears once the server has one.
+// Also here: the request for a review on Home, once and only after a week, and the link to our free Believer Aim.
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
+using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 partial class MainForm {
     NavBtn navDiscord; Label gateDiscord;
@@ -43,5 +49,96 @@ partial class MainForm {
         if (!IsInvite(inv)) { SetStatus("The Discord link is not available yet. Try again later."); return; }
         if (OpenUrl(inv)) SetStatus("Opened our Discord in your browser.");
         else SetStatus("Could not open the browser. Open this address yourself: " + inv);
+    }
+
+    // ---- A week after the first signed-in day the help card on Home asks for a review. It asks for two weeks at most, and never again
+    // once the page was opened. The page needs the Discord sign-in in the browser; nothing about this PC is sent from here.
+    internal const int ReviewAfter = 7, ReviewFor = 14;
+    internal static bool ReviewDev;  // for a picture
+    bool reviewOn;
+
+    static string DayText(DateTime d) { return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); }
+    static bool DayOf(string s, out DateTime d) { return DateTime.TryParseExact(s ?? "", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d); }
+
+    // The first day with the app. Who had it before this version: the day of the oldest change in the history.
+    internal static string FirstDay(List<JournalEntry> log, DateTime today) {
+        DateTime first = today, d;
+        foreach (JournalEntry e in log) if (e.Time != null && e.Time.Length >= 10 && DayOf(e.Time.Substring(0, 10), out d) && d < first) first = d;
+        return DayText(first);
+    }
+    internal static bool ReviewDue(string since, string shown, string done, DateTime today) {
+        DateTime a, b;
+        if (done == "1" || !DayOf(since, out a) || (today - a).TotalDays < ReviewAfter) return false;
+        return !DayOf(shown, out b) || (today - b).TotalDays < ReviewFor;
+    }
+    bool ReviewNow() {
+        if (ReviewDev) return true;
+        if (SignInTask.DevRun || Api.Access == null) return false;
+        DateTime today = DateTime.Today, d;
+        if (!DayOf(Settings.Get("used_since", ""), out d)) Settings.Set("used_since", FirstDay(Journal.All(), today));
+        if (!ReviewDue(Settings.Get("used_since", ""), Settings.Get("review_shown", ""), Settings.Get("review_done", "0"), today)) return false;
+        if (!DayOf(Settings.Get("review_shown", ""), out d)) Settings.Set("review_shown", DayText(today));
+        return true;
+    }
+    // For three days after an update of the game the same card leads to "After a Fortnite update" on Fixes, until it was pressed once.
+    bool fnOn; string fnTicks = ""; internal static bool FnDev;
+    bool FnNews() {
+        if (SignInTask.DevRun && !FnDev) return false;
+        try {
+            string exe = Sys.FnExe(); if (exe == null || !File.Exists(exe)) return false;
+            FnFacts f = new FnFacts { Found = true, Updated = File.GetLastWriteTime(exe) }; fnTicks = f.Updated.Ticks.ToString();
+            return FnDev || FnUpdate.Due(f, Settings.Get("fn_shown", ""), DateTime.Now);
+        } catch { return false; }
+    }
+    // The third card at the top of Home: help on Discord, the request, or an update of the game.
+    void UpdateHelpCard() {
+        fnOn = FnNews(); if (fnOn) { reviewOn = false; hqVal[2].Text = "Fortnite was updated"; hqSub[2].Text = "See what it changed here"; hqGo[2].Text = "Check it"; hqIcon[2].Key = "gamemode"; return; }
+        reviewOn = ReviewNow();
+        hqVal[2].Text = reviewOn ? "How is it going?" : "Need help?"; hqSub[2].Text = reviewOn ? "Tell other players, good or bad" : "Ask us and other players";
+        hqGo[2].Text = reviewOn ? "Write a review" : "Open Discord"; hqIcon[2].Key = reviewOn ? "news" : "help";
+    }
+    void HelpCardClick() {
+        if (fnOn) { Settings.Set("fn_shown", fnTicks); GoTo(Array.IndexOf(PageKeys, "fixes")); UpdateHelpCard(); return; }
+        if (!reviewOn) { OpenInvite(); return; }
+        string u = Api.Base + "/review";
+        if (!OpenUrl(u)) { SetStatus("Could not open the browser. Open this address yourself: " + u); return; }
+        Settings.Set("review_done", "1"); UpdateHelpCard();
+        SetStatus("The review page opens in your browser. Need help instead? Our Discord is at the top of the window.");
+    }
+
+    // ---- Believer Aim, our free aim trainer: the last card on Home. Opens it when it is installed, otherwise its download.
+    RoundPanel homeAim; Label aimSub; Button aimGo;
+    void AddAimCard(Panel p, int y) {
+        RoundPanel c = homeAim = Card(24, y, 742, 76); p.Controls.Add(c);
+        IconBox ib = new IconBox("input"); ib.Tint = Theme.Accent; ib.BackColor = Color.Transparent; ib.Location = new Point(18, 20); c.Controls.Add(ib);
+        Lbl(c, "Believer Aim is free", Theme.Bold, Theme.Text, 68, 16, 480, 22);
+        aimSub = Lbl(c, "", Theme.Small, Theme.Dim, 68, 40, 490, 18); aimSub.AutoEllipsis = true;
+        aimGo = Btn(c, "Download", false, 580, 19, 140, delegate { OpenAim(); });
+        UpdateAimCard();
+    }
+    void UpdateAimCard() {
+        if (aimGo == null) return;
+        bool here = AimApp.Find() != null; aimGo.Text = here ? "Open" : "Download";
+        aimSub.Text = here ? "It is installed on this PC. Warm up before you play." : "Train with your own Fortnite sensitivity. A separate app, no account needed.";
+    }
+    void OpenAim() {
+        string exe = AimApp.Find();
+        if (exe == null) { OpenAppDownload("aim_url", "Believer Aim"); return; }
+        // through Explorer, so it starts with normal rights and not with ours
+        try { using (Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "\"" + exe + "\"")) { } SetStatus("Opening Believer Aim."); }
+        catch (Exception e) { SetStatus("Could not open Believer Aim: " + e.Message); }
+    }
+}
+
+// Believer Aim on this PC. Its installer writes the folder under HKLM, where only an administrator can change it.
+static class AimApp {
+    public static string Find() {
+        try {
+            using (RegistryKey lm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default))
+            using (RegistryKey k = lm.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\BelieverAim")) return InFolder(k == null ? null : k.GetValue("InstallLocation") as string);
+        } catch { return null; }
+    }
+    public static string InFolder(string dir) {
+        try { if (string.IsNullOrEmpty(dir) || !Path.IsPathRooted(dir) || dir.IndexOf('"') >= 0) return null; string f = Path.Combine(dir, "BelieverAim.exe"); return File.Exists(f) ? f : null; } catch { return null; }
     }
 }

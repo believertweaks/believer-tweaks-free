@@ -96,6 +96,8 @@ static class OneCopy {
         AllowSetForegroundWindow(-1); PostMessage((IntPtr)0xffff, ShowMsg, IntPtr.Zero, IntPtr.Zero);
         return true;
     }
+    // Is a copy open? Unlike Taken this neither claims the place nor brings the window up.
+    public static bool IsOpen() { try { Mutex m; if (!Mutex.TryOpenExisting("Local\\" + Id, out m)) return false; m.Dispose(); return true; } catch (UnauthorizedAccessException) { return true; } catch { return false; } }
     public static void Release() { if (held != null) { held.Dispose(); held = null; } }
     // The window runs as administrator: let the messages of a normal program through (only these two).
     public static void Listen(IntPtr h) { try { ChangeWindowMessageFilterEx(h, ShowMsg, 1, IntPtr.Zero); ChangeWindowMessageFilterEx(h, QuitMsg, 1, IntPtr.Zero); } catch { } }

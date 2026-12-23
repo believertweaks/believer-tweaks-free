@@ -66,10 +66,7 @@ partial class MainForm {
         }
         Fluid.Set(nextGo, "R"); Fluid.Set(nextAll, "R"); Fluid.Set(nextHide, "R"); Fluid.Set(nextBar, "L");
         c.Invalidate(true);
-        if (homeResCap != null) {  // Home.cs
-            int b = c.Top + c.Height; homeResCap.Top = b + 18; homeResB.Top = b + 42; homeResL.Top = b + 42;
-            homeP.AutoScrollMinSize = new Size(0, b + 42 + 152 + 14);
-        }
+        if (homeAim != null) HomeTail(c.Top + c.Height);  // Home.cs
     }
     // Fills the card with the next open step (null: all done).
     void CoachShow(ChecklistView.Item next, int done) {
@@ -152,7 +149,7 @@ partial class MainForm {
         HashSet<string> rec = new HashSet<string>((hw.Laptop ? Profiles.Balanced(hw) : Profiles.Performance(hw)).Ids);
         List<Tweak> want = Tweaks.Live.Where(t => rec.Contains(t.Id)).ToList();
         int on = 0, todo = 0;
-        foreach (Tweak t in want) { if (t.IsOn()) on++; else { string why = null; try { why = t.WhyNot(); } catch { } if (why == null) todo++; } }
+        foreach (Tweak t in want) { if (t.IsOn()) on++; else { string why = null; try { why = t.WhyNot(); } catch { } if (why == null && InUse.Of(t) == null) todo++; } }
         l.Add(Item(Edition.IsFree ? "tweaks" : "fps", "Apply the recommended tweaks", todo == 0 && on > 0,
             todo == 0 ? (on > 0 ? on + " on" : "nothing needed") : on + " on, " + todo + " to go"));
         l.Add(Item("clean", "Clean temporary files", Settings.Get("clean_last", "").Length > 0, Settings.Get("clean_last", "").Length > 0 ? "done" : "frees disk space"));
