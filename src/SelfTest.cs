@@ -526,6 +526,15 @@ static class SelfTest {
                     Check("update: old installers leave the temp folder, nothing else does", young == 0 && gone == 1 && !Directory.Exists(Path.Combine(ct, g32 + "1")) && File.Exists(Path.Combine(ct, g32 + "2", "mine.txt"))
                         && File.Exists(Path.Combine(ct, g32 + "xyz", setup)) && File.Exists(Path.Combine(ct, "Other-update-1", setup)) && Upd.CleanOld(Path.Combine(tmp, "no such folder"), later) == 0, "young " + young + ", gone " + gone);
                 }
+                {
+                    System.Security.AccessControl.DirectorySecurity ds = AdminFolder.Rules(); bool only = ds.AreAccessRulesProtected; int full = 0;
+                    foreach (System.Security.AccessControl.FileSystemAccessRule ar in ds.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))) {
+                        if (ar.IdentityReference.Value == "S-1-5-32-544" || ar.IdentityReference.Value == "S-1-5-18") full++; else only = false;
+                    }
+                    string af = AdminFolder.Make("bt_selftest_folder_"); bool made = Directory.Exists(af), held = !AdminFolder.Elevated || Directory.GetAccessControl(af).AreAccessRulesProtected;
+                    try { Directory.Delete(af); } catch { }
+                    Check("update and task files: only administrators can write to their folder", only && full == 2 && made && held && !Directory.Exists(af), "rules " + full + ", made " + made + ", held " + held);
+                }
                 Check("only https links are opened", !MainForm.OpenUrl("http://example.com") && !MainForm.OpenUrl("file:///C:/x.exe") && !MainForm.OpenUrl("https://ex\"ample.com"), null);
                 Check("free plan: valid permit only, clock not turned back", License.PermitOk(2000, 1000, 1500, 1500) && !License.PermitOk(1400, 1000, 1500, 1500) && !License.PermitOk(20000, 1000, 1500, 9000), null);
             });

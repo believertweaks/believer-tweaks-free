@@ -49,10 +49,9 @@ static class SignInTask {
         string o; if (DevRun) return "not changed in a test run";
         try {
             if (xml == null) { if (Exists(name)) return Schtasks("/delete /tn \"" + name + "\" /f", out o) == 0 ? null : o.Trim(); return null; }
-            string f = Path.Combine(Path.GetTempPath(), "bt_task_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".xml");
-            File.WriteAllText(f, xml, Encoding.Unicode);
-            try { return Schtasks("/create /tn \"" + name + "\" /xml \"" + f + "\" /f", out o) == 0 ? null : "Windows did not create the sign-in task: " + o.Trim(); }
-            finally { try { File.Delete(f); } catch { } }
+            string dir = AdminFolder.Make("bt_task_"), f = Path.Combine(dir, "task.xml");  // the task runs as administrator: nobody else may change this file
+            try { File.WriteAllText(f, xml, Encoding.Unicode); return Schtasks("/create /tn \"" + name + "\" /xml \"" + f + "\" /f", out o) == 0 ? null : "Windows did not create the sign-in task: " + o.Trim(); }
+            finally { try { File.Delete(f); Directory.Delete(dir); } catch { } }
         } catch (Exception ex) { return ex.Message; }
     }
 }

@@ -8,10 +8,33 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+
+// A folder for files that this app, as administrator, starts or hands to Windows. Programs without administrator rights can write to
+// the user's %TEMP%, so they could put a file next to an installer or change a task before Windows reads it. Here they can't.
+static class AdminFolder {
+    public static string Root { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"); } }
+    public static bool Elevated { get { using (WindowsIdentity me = WindowsIdentity.GetCurrent()) return new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator); } }
+    // Only administrators and Windows itself, nothing taken over from the folder above.
+    public static DirectorySecurity Rules() {
+        DirectorySecurity s = new DirectorySecurity(); s.SetAccessRuleProtection(true, false);
+        SecurityIdentifier admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null); s.SetOwner(admins);
+        foreach (SecurityIdentifier who in new[] { admins, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+            s.AddAccessRule(new FileSystemAccessRule(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        return s;
+    }
+    // The rules are there from the moment the folder exists. Without administrator rights (a developer run) it is a plain folder in %TEMP%.
+    public static string Make(string prefix) {
+        string name = prefix + Guid.NewGuid().ToString("N"), dir = Path.Combine(Elevated ? Root : Path.GetTempPath(), name);
+        if (Elevated) Directory.CreateDirectory(dir, Rules()); else Directory.CreateDirectory(dir);
+        return dir;
+    }
+}
 
 static class Upd {
     public static Version Parse(string s) {
@@ -47,10 +70,9 @@ static class Upd {
         using (SHA256 h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
     }
 
-    // Downloads the installer into a fresh folder in %TEMP%. progress gets 0-100.
+    // Downloads the installer into a fresh folder that only administrators can write to. progress gets 0-100.
     public static string Download(string url, Action<int> progress) {
-        string dir = Path.Combine(Path.GetTempPath(), "BelieverTweaks-update-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        string dir = AdminFolder.Make("BelieverTweaks-update-");
         string file = Path.Combine(dir, Path.GetFileName(new Uri(url).AbsolutePath));
         ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
         HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(url); rq.Timeout = 30000; rq.ReadWriteTimeout = 30000; rq.UserAgent = "BelieverTweaks/" + AppInfo.Version;
@@ -61,7 +83,7 @@ static class Upd {
                     throw new IOException("Unexpected installer response.");
                 SaveDownload(rs, file, progress);
             }
-        } catch { try { Directory.Delete(dir, true); } catch { } throw; }  // a failed download leaves nothing in %TEMP%
+        } catch { try { Directory.Delete(dir, true); } catch { } throw; }  // a failed download leaves nothing behind
         return file;
     }
 
@@ -78,7 +100,7 @@ static class Upd {
         }
     }
 
-    // The installer closes the app that downloaded it, so its folder stays in %TEMP%: the next app removes the ones older than
+    // The installer closes the app that downloaded it, so its folder stays: the next app removes the ones older than
     // ten minutes. Only folders with exactly our name, never a link, and in them only our own installers.
     public static int CleanOld(string temp, DateTime nowUtc) {
         int n = 0;
@@ -137,7 +159,7 @@ partial class MainForm {
         if (updBusy) return; updBusy = true;
         if (manual) SetStatus("Checking for updates...");
         Bg(delegate {
-            if (!SignInTask.DevRun) Upd.CleanOld(Path.GetTempPath(), DateTime.UtcNow);
+            if (!SignInTask.DevRun) { Upd.CleanOld(Path.GetTempPath(), DateTime.UtcNow); Upd.CleanOld(AdminFolder.Root, DateTime.UtcNow); }
             ApiResult r = AskVersion();
             if (!r.Ok) return r.Status == 0 ? "!No connection to the server. Try again later." : "!" + Api.Explain(r);
             updLatest = Api.S(r.Json, "latest"); updUrl = Api.S(r.Json, "url"); updNotes = Api.S(r.Json, "notes"); updSha = Api.S(r.Json, "sha256");

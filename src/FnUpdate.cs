@@ -113,7 +113,7 @@ static class FnUpdate {
         say("Deleting the shader cache..."); long n = 0; foreach (string p in ShaderPlaces()) try { n += Sys.DeleteContents(p); } catch { }
         return "Cleared: " + Sys.Mb(n) + ". The first match may stutter.";
     }
-    public static void ShowFile() { using (Process.Start("explorer.exe", "/select,\"" + FnConfig.IniPath + "\"")) { } }
+    public static void ShowFile() { using (Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + FnConfig.IniPath + "\"")) { } }
 }
 
 partial class MainForm {
