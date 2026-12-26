@@ -24,7 +24,7 @@ The app has no aim help, no macros and no input automation. It doesn't read or c
 
 ## What it sends, and what it doesn't
 
-The app needs a free account, and you sign in with Discord in your browser. It sends to `api.believertweaks.com`:
+The app needs a free account, and you sign in with Discord or an e-mail and a password in your browser. It sends to `api.believertweaks.com`:
 
 - an **install id**: the SHA-256 hash of a random number made on first start (`Device` in `src/Account.cs`). No hardware serials, no MAC addresses;
 - the **PC name**, so you can see your PCs in your account;
