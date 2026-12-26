@@ -124,7 +124,7 @@ partial class MainForm {
         string n = signedIn ? DisplayName() : "";
         navAccount.Caption = n.Length > 0 ? n : (signedIn ? "Account" : "Not signed in");
         if (!License.Enforced) { navAccount.Sub = "Developer build"; navAccount.SubDot = Theme.Warn; }
-        else if (!signedIn) { navAccount.Sub = Theme.Large ? "Sign in" : "Sign in with Discord"; navAccount.SubDot = Theme.Dim; }
+        else if (!signedIn) { navAccount.Sub = "Sign in"; navAccount.SubDot = Theme.Dim; }
         else { navAccount.Sub = Edition.IsFree ? "Online, Free" : (License.Has("apply_tweaks") ? "Online, " + License.TierName : "Online, no plan"); navAccount.SubDot = Theme.On; }
         navAccount.Invalidate();
     }
@@ -182,7 +182,7 @@ partial class MainForm {
 
     void NeedPro(string what) {
         bool signedIn = Api.Refresh != null || Api.Access != null;
-        if (!signedIn) { GoTo(Array.IndexOf(navKeys, "account")); SetStatus(what + ": sign in with Discord first. Reverting changes always works."); return; }
+        if (!signedIn) { GoTo(Array.IndexOf(navKeys, "account")); SetStatus(what + ": sign in first. Reverting changes always works."); return; }
         GoTo(Array.IndexOf(navKeys, "pro")); SetStatus(what + " is in Believer Tweaks Pro. Reverting changes is always free.");
     }
 
@@ -234,12 +234,13 @@ void StartBackground() {
 
     void UpdateMetrics() {
         tick++; HomeLiveTick();
+        if (reviewOn && tick % 5 == 0 && GameOpen()) UpdateHelpCard();
         if (tick % 60 == 0) License.Touch();
         if (License.Enforced && Api.Refresh != null && tick % 3600 == 3599) Bg(delegate { return License.Sync(); }, delegate(string msg) { UpdateEdition(); });
     }
 
 // ---------------------------------------------------------------- Account
-    // Signed in with Discord: the name the user picked, the plan (Free / Pro), devices, promo code. No e-mail or password here.
+    // Signed in: the name the user picked, the plan (Free / Pro), devices, promo code. E-mail and password are on the website (/account).
     Button accPro, accUp; AvatarView accAvatar; Label accName, accSub, accPlanTag, accMember, accCreator; Field txtNick, txtCreator; Button accJoin; string accAvatarUrl;
 
     void BuildAccount() {
@@ -249,9 +250,8 @@ void StartBackground() {
         // signed out
         RoundPanel c = Card(24, 0, 742, 150); pnlIn.Controls.Add(c);
         Lbl(c, "Not signed in", Theme.Head, Theme.Text, 20, 16, 400, 24);
-        Lbl(c, Edition.IsFree ? "Sign in with your Discord account to use Believer Tweaks Free on this PC. It is free: no payment, no new password." : "Sign in with the Discord account that has Plus or Premium.", Theme.Small, Theme.Dim, 20, 46, 700, 36);
-        Button sd = Btn(c, "Continue with Discord", true, 20, 92, 240, delegate { if (NeedServer()) return; ShowGate(); });
-        AButton sda = sd as AButton; if (sda != null) sda.SetBase(DiscordBlue, Anim.Mix(DiscordBlue, Color.White, 0.12f));
+        Lbl(c, Edition.IsFree ? "Sign in to use Believer Tweaks Free on this PC, with Discord or with your e-mail. It is free: no payment." : "Sign in with the account that has Plus or Premium.", Theme.Small, Theme.Dim, 20, 46, 700, 36);
+        Btn(c, "Sign in", true, 20, 92, 240, delegate { if (NeedServer()) return; ShowGate(); });
         accMsg = Lbl(c, "", Theme.Small, Theme.Warn, 280, 100, 440, 36);
         devNote = Lbl(pnlIn, "Licensing is not configured in this build (developer mode): every feature is unlocked. To require sign-in, fill in the server address and public key in ServerConfig.cs and rebuild.", Theme.Small, Theme.Dim, 28, 164, 710, 40);
 
@@ -343,7 +343,7 @@ void StartBackground() {
         accName.Text = name.Length > 0 ? name : "Player";
         if (!txtNick.Focused) txtNick.Text = License.Nickname;
         string dn = me != null ? Api.S(me, "discord_name") : License.DiscordName;
-        accSub.Text = dn.Length > 0 ? "Discord: " + dn : "";
+        accSub.Text = dn.Length > 0 ? "Discord: " + dn : me != null && Api.S(me, "login") == "email" ? "Signed in with e-mail" : "";
         accAvatar.Letter = accName.Text.Length > 0 ? accName.Text.Substring(0, 1).ToUpper() : "?";
         string au = me != null ? Api.S(me, "avatar_url") : "";
         if (au != accAvatarUrl) { accAvatarUrl = au; LoadAvatar(au); }
@@ -415,14 +415,14 @@ void StartBackground() {
     }
 
     // Buying and managing Pro happen in the browser (Creem). Signed in, the server gives a one-time link that opens the
-    // plans already tied to this Discord account; signed out, the plans page asks for a Discord sign-in first.
+    // plans already tied to this account; signed out, the plans page asks for a sign-in first.
     void OpenCheckout() { OpenBillingPage("buy", "Finish the payment in the browser, then press Refresh on the Account page."); }
     void OpenManagePlan() { OpenBillingPage("manage", "Your subscription opened in the browser: change the plan, the card, or cancel there."); }
 
     void OpenBillingPage(string kind, string done) {
         if (NeedServer()) return;
         Bg(delegate {
-            if (Api.Access == null && Api.Refresh == null) return kind == "buy" ? Api.Base + "/buy" : kind == "upgrade" ? Api.Base + "/buy?tier=premium" : "Sign in with the Discord account that has your subscription.";
+            if (Api.Access == null && Api.Refresh == null) return kind == "buy" ? Api.Base + "/buy" : kind == "upgrade" ? Api.Base + "/buy?tier=premium" : "Sign in with the account that has your subscription.";
             ApiResult r = Api.Call("POST", "/api/billing/link", Body("kind", kind), true);
             if (r.Ok && Api.S(r.Json, "url").StartsWith(Api.Base + "/")) return Api.S(r.Json, "url");
             if (r.Status == 401 && (kind == "buy" || kind == "upgrade")) return Api.Base + (kind == "buy" ? "/buy" : "/buy?tier=premium");

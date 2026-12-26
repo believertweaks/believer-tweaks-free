@@ -32,7 +32,7 @@ partial class MainForm {
     // Get Plus, Get Premium: the plans in the browser, then this app waits for the plan to arrive.
     void BuyAndWait(string kind) {
         OpenBillingPage(kind, "Finish the payment in the browser. This app looks for the new plan by itself and then offers the install.");
-        if (!Api.Configured || (Api.Access == null && Api.Refresh == null)) return;  // signed out: the page asks for Discord first
+        if (!Api.Configured || (Api.Access == null && Api.Refresh == null)) return;  // signed out: the page asks for the sign-in first
         unlockUntil = DateTime.UtcNow.AddMinutes(20); unlockAsked = false;
         if (unlockPoll == null) {
             unlockPoll = new System.Windows.Forms.Timer(); unlockPoll.Interval = 30000;
@@ -59,13 +59,13 @@ partial class MainForm {
         if (NeedServer()) return;
         if (updInstalling || unlockBusy) { SetStatus("Believer Tweaks Pro is already on its way. Wait a moment."); return; }
         if (Api.Access == null && Api.Refresh == null) {
-            GoTo(Array.IndexOf(navKeys, "account")); SetStatus("Sign in with the Discord account that has your plan first."); return;
+            GoTo(Array.IndexOf(navKeys, "account")); SetStatus("Sign in with the account that has your plan first."); return;
         }
         unlockBusy = true; SetStatus("Checking your plan...");
         string url = null, sha = null, ver = null;
         Bg(delegate {
             try { License.Sync(); } catch { }  // a plan bought a minute ago
-            if (!License.Has("apply_tweaks")) return "!This Discord account has no Plus or Premium plan yet. If you just paid, wait a minute and press the button again.";
+            if (!License.Has("apply_tweaks")) return "!This account has no Plus or Premium plan yet. If you just paid, wait a minute and press the button again.";
             ApiResult r = Api.Call("GET", "/api/version?app=pro", null, true);
             if (!r.Ok) return "!" + (r.Status == 0 ? "No connection to the server. Try again later." : Api.Explain(r));
             if (!Unlock.Offer(r.Json, License.PublicKeyXml, out url, out sha, out ver))

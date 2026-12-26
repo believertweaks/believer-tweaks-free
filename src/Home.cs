@@ -66,6 +66,7 @@ partial class MainForm {
         hqSub[n] = Lbl(c, "", Theme.Small, Theme.Dim, 15, 84, TileW - 29, 18); hqSub[n].AutoEllipsis = true; Fluid.Set(hqSub[n], "W");
         if (key != null) { HomeClick(c, key); return; }
         c.Cursor = Cursors.Hand; c.Click += delegate { HelpCardClick(); }; foreach (Control ch in c.Controls) { ch.Cursor = Cursors.Hand; ch.Click += delegate { HelpCardClick(); }; }
+        reviewNo = (LinkText)LinkLike(c, "No thanks", TileW - 14 - 80, 81, 80, delegate { ReviewNever(); }); reviewNo.TextAlign = ContentAlignment.MiddleRight; reviewNo.BackColor = Color.Transparent; reviewNo.Visible = false; Fluid.Set(reviewNo, "R");
     }
     void UpdateHomeQuick() {
         if (hqVal[2] == null) return;

@@ -1,6 +1,6 @@
 ﻿// Sign-in screen shown over the whole window when the build is connected to a server (ServerConfig.cs) and nobody is
-// signed in on this PC. Sign-in is with Discord only: the app opens a page of our server in the browser, the user confirms
-// with Discord there (Discord is only the sign-in, like an e-mail and password), and the app picks up the session (no password is typed into the app). Views: sign in, waiting for
+// signed in on this PC. The app opens a page of our server in the browser, the user signs in there with Discord or with an e-mail and
+// a password, and the app picks up the session (no password is typed into the app). Views: sign in, waiting for
 // the browser, pick a name, move the place of an old PC here (the plan has no room for this one). "Revert all changes" stays reachable without an account or internet: users must always be able to undo.
 using System;
 using System.Collections.Generic;
@@ -44,7 +44,7 @@ partial class MainForm {
             Label dot = Lbl(gate, "✓", Theme.Bold, Theme.Text, 48, 236 + i * 34, 20, 22); dot.BackColor = Color.Transparent;
             Label t = Lbl(gate, pts[i], Theme.Body, Theme.Text, 72, 236 + i * 34, 330, 22); t.BackColor = Color.Transparent;
         }
-        gatePlans = Lbl(gate, Edition.IsFree ? "Free with a Discord sign-in.\r\n\r\nWant everything? Believer Tweaks Pro has 30 tweaks, a library of more than 200 settings, a latency test and Game Mode." : "The full app opens with Plus or Premium.\r\n\r\nOn Free? Believer Tweaks Free has the basic tweaks, free with a Discord sign-in.", Theme.Small, Theme.Dim, 48, 404, 350, 90);
+        gatePlans = Lbl(gate, Edition.IsFree ? "Free with an account.\r\n\r\nWant everything? Believer Tweaks Pro has 30 tweaks, a library of more than 200 settings, a latency test and Game Mode." : "The full app opens with Plus or Premium.\r\n\r\nOn Free? Believer Tweaks Free has the basic tweaks, free with an account.", Theme.Small, Theme.Dim, 48, 404, 350, 90);
         gatePlans.BackColor = Color.Transparent;
         gateDiscord = LinkLike(gate, "Join our Discord community", 48, 610, 360, delegate { OpenInvite(); }); gateDiscord.BackColor = Color.Transparent;
         LinkLike(gate, "Revert everything (works without an account)", 48, 640, 360, delegate { RevertAll(); }).BackColor = Color.Transparent;
@@ -78,11 +78,6 @@ partial class MainForm {
 
     List<Control> gateLinks = new List<Control>();
 
-    void SetMainColor(bool discord) {
-        AButton ab = gMain as AButton; if (ab == null) return;
-        if (discord) ab.SetBase(DiscordBlue, Anim.Mix(DiscordBlue, Color.White, 0.12f)); else ab.SetBase(Theme.Accent, Theme.Hover(true));
-    }
-
     void GateShow(string view) {
         gateView = view; gateMsg.Text = ""; gateMsg.ForeColor = Theme.Warn; gMain.Enabled = true;
         foreach (Control c in gateLinks) { gateForm.Controls.Remove(c); c.Dispose(); } gateLinks.Clear();
@@ -91,8 +86,8 @@ partial class MainForm {
         switch (view) {
             case "waiting":
                 gateTitle.Text = "Finish in your browser";
-                gateSub.Text = "We opened a page in your browser. Check that it shows this code, then press Continue with Discord there.";
-                gateWait.Text = "Waiting for Discord...";
+                gateSub.Text = "We opened a page in your browser. Check that it shows this code, then sign in there.";
+                gateWait.Text = "Waiting for your browser...";
                 gMain.Visible = false; y = 214;
                 gateLinks.Add(LinkLike(gateForm, "Open the page again", 0, y, 200, delegate { if (loginUrl != null && !OpenLoginUrl(loginUrl)) GateError("Could not open the browser. Open this address yourself: " + loginUrl); }));
                 gateLinks.Add(LinkLike(gateForm, "Cancel", 240, y, 200, delegate { LoginStop(); GateShow("signin"); }));
@@ -103,19 +98,19 @@ partial class MainForm {
                 gateTitle.Text = "Pick your name";
                 gateSub.Text = "This is how Believer Tweaks greets you. Only you see it, and you can change it later in Account.";
                 gNick.Location = new Point(0, 112); gNick.Width = 440;
-                gMain.Visible = true; gMain.Text = "Continue"; SetMainColor(false); gMain.Location = new Point(0, 170);
+                gMain.Visible = true; gMain.Text = "Continue"; gMain.Location = new Point(0, 170);
                 gateMsg.Location = new Point(0, 230);
                 if (gate.Visible) gNick.Focus();
                 break;
             case "move": GateMoveView(); break;
             default:
                 gateTitle.Text = "Sign in";
-                gateSub.Text = Edition.IsFree ? "Sign in with your Discord account: no new password to create or remember. Believer Tweaks Free is free." : "Sign in with the Discord account that has Plus or Premium: no password to type here.";
-                gMain.Visible = true; gMain.Text = "Continue with Discord"; SetMainColor(true); gMain.Location = new Point(0, 118);
+                gateSub.Text = Edition.IsFree ? "A page opens in your browser: sign in there with Discord or with your e-mail. Believer Tweaks Free is free." : "A page opens in your browser: sign in there with the account that has Plus or Premium.";
+                gMain.Visible = true; gMain.Text = "Sign in"; gMain.Location = new Point(0, 118);
                 gateMsg.Location = new Point(0, 178);
                 y = 230;
-                gateLinks.Add(LinkLike(gateForm, "Why Discord?", 0, y, 200, delegate {
-                    Msg.Show(this, "Discord is only used to sign in, instead of an e-mail and a password. Believer Tweaks receives your Discord user id, name and avatar: never your e-mail, messages, servers or password, and it cannot post anything.", "Why Discord?", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                gateLinks.Add(LinkLike(gateForm, "What do you receive?", 0, y, 200, delegate {
+                    Msg.Show(this, "With Discord: your user id, name and avatar. Never your e-mail, messages, servers or password, and we cannot post anything.\r\n\r\nWith e-mail: your address and a scrambled form of your password that nobody can read back. You type the password only on our page in the browser, never in this app.", "What do you receive?", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }));
                 break;
         }
@@ -249,16 +244,16 @@ partial class MainForm {
             : pick ? "Your plan covers " + pcs + ", and all places are taken. Pick the PC you no longer use: it gets signed out, and its tweaks stay as they are."
             : "Your plan covers " + pcs + ", and " + PcName(dv[0]) + " (last used " + Day(Api.L(dv[0], "last_seen")) + ") has the place. It gets signed out, and its tweaks stay as they are.";
         if (pick) { gMove.Items.Clear(); foreach (Dictionary<string, object> d in dv) gMove.Items.Add(PcName(d) + ", last used " + Day(Api.L(d, "last_seen"))); gMove.SelectedIndex = 0; gMove.Visible = true; }
-        gMain.Visible = can; gMain.Text = "Use this PC instead"; SetMainColor(false); gMain.Location = new Point(0, y);
+        gMain.Visible = can; gMain.Text = "Use this PC instead"; gMain.Location = new Point(0, y);
         gateMsg.Location = new Point(0, y + 60); gateMsg.ForeColor = Theme.Dim; gateMsg.Text = can ? "Windows reinstalled or a new PC? Your place can move " + (left == 1 ? "once more" : left + " more times") + " in 30 days." : "";
         int ly = can ? y + 104 : y;
-        gateLinks.Add(LinkLike(gateForm, "Use another Discord account", 0, ly, 240, delegate { LoginStop(); GateShow("signin"); }));
+        gateLinks.Add(LinkLike(gateForm, "Use another account", 0, ly, 240, delegate { LoginStop(); GateShow("signin"); }));
         if (!can) gateLinks.Add(LinkLike(gateForm, "Ask for help in our Discord", 0, ly + 30, 240, delegate { OpenInvite(); }));
     }
 
     void GateMove() {
         List<Dictionary<string, object>> dv = MoveDevices(moveInfo); int i = dv.Count > 1 ? gMove.SelectedIndex : 0;
-        if (loginPoll == null || DateTime.Now > loginUntil) { LoginStop(); GateShow("signin"); GateError("The sign-in took too long. Press Continue with Discord again."); return; }
+        if (loginPoll == null || DateTime.Now > loginUntil) { LoginStop(); GateShow("signin"); GateError("The sign-in took too long. Press Sign in again."); return; }
         if (loginBusy || i < 0 || i >= dv.Count) return;
         GateBusy(true, "Moving your place to this PC..."); LoginAsk(Api.L(dv[i], "id"));
     }

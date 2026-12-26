@@ -131,7 +131,7 @@ partial class MainForm {
                 return same;
             };
             check("licensing is enforced in this build", License.Enforced);
-            check("sign-in screen is shown on start", f.gate.Visible && f.gMain.Text == "Continue with Discord");
+            check("sign-in screen is shown on start", f.gate.Visible && f.gMain.Text == "Sign in");
             // the server for this test runs with FN_DISCORD_INVITE=https://discord.gg/btgatetest
             check("sign-in screen shows the Discord link from the server", wait(delegate { return f.gateDiscord.Visible && DiscordInvite == "https://discord.gg/btgatetest"; }, 10000));
             check("the browser page shows the same code as the app", browser("&id=" + discordId + "&name=Tester"));
@@ -225,6 +225,8 @@ partial class MainForm {
                     }
                 }
                 if (only.Contains("update")) f.UpSample(int.Parse(Environment.GetEnvironmentVariable("BT_SHOTS_UPDATE") ?? "0"));  // 0 there, 1 downloading, 2 failed, 3 browser only, 4 nothing new
+                if (only.Contains("review")) { ReviewDev = true; f.UpdateHelpCard(); }  // with home: the request for a review
+                if (only.Contains("gate")) { f.ShowGate(); Settle(900); foreach (string v in new[] { "signin", "waiting", "signin" }) { f.GateShow(v); if (v == "waiting") f.gateCode.Text = "7K2Q"; Settle(300); Snap(f, Path.Combine(dir, "gate_" + v + ".png")); } f.HideGate(); Settle(200); }
                 foreach (string sz in (Environment.GetEnvironmentVariable("BT_SHOTS_SIZES") ?? "1240x800").Split(',')) {
                     string[] wh = sz.Split('x'); f.DevFullSize(new Size(int.Parse(wh[0]), int.Parse(wh[1]))); Settle(300);
                     foreach (string key in only.Split(',')) {

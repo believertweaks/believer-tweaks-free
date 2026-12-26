@@ -18,7 +18,7 @@ partial class MainForm {
         });
     }
     // The full app is only for Plus and Premium: a one-time link (15 minutes) opens its download already signed in; the server
-    // sends the installer when this account has a plan, and otherwise shows the plans. Not signed in: the page asks for Discord.
+    // sends the installer when this account has a plan, and otherwise shows the plans. Not signed in: the page asks for it.
     void OpenProDownload() {
         if (Api.Access == null) { OpenAppDownload("pro_url", "Believer Tweaks Pro"); return; }
         Bg(delegate {
@@ -27,7 +27,7 @@ partial class MainForm {
             return u.StartsWith(Api.Base + "/download/pro?") ? u : "";
         }, delegate(string u) {
             if (u.Length == 0) { OpenAppDownload("pro_url", "Believer Tweaks Pro"); return; }
-            if (OpenUrl(u)) SetStatus("The download opens in your browser. It starts when this Discord account has Plus or Premium.");
+            if (OpenUrl(u)) SetStatus("The download opens in your browser. It starts when this account has Plus or Premium.");
             else SetStatus("Could not open the browser. Open this address yourself: " + u);
         });
     }

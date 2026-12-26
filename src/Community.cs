@@ -1,7 +1,7 @@
 ﻿// Link to our Discord community, shown to everyone: in the top bar, on the sign-in screen and in Account.
 // The server sends the invite (FN_DISCORD_INVITE) in /api/version; it is cached so the link also shows offline.
 // Only Discord invite links are kept, and the link only appears once the server has one.
-// Also here: the request for a review on Home, once and only after a week, and the link to our free Believer Aim.
+// Also here: the request for a review on Home, once, only after a week and with a No thanks, and the link to our free Believer Aim.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -52,7 +52,8 @@ partial class MainForm {
     }
 
     // ---- A week after the first signed-in day the help card on Home asks for a review. It asks for two weeks at most, and never again
-    // once the page was opened. The page needs the Discord sign-in in the browser; nothing about this PC is sent from here.
+    // once the page was opened or "No thanks" was pressed. Never while a game runs, and only when the account has Discord: the page takes
+    // reviews from Discord accounts only. Nothing about this PC is sent from here.
     internal const int ReviewAfter = 7, ReviewFor = 14;
     internal static bool ReviewDev;  // for a picture
     bool reviewOn;
@@ -71,12 +72,18 @@ partial class MainForm {
         if (done == "1" || !DayOf(since, out a) || (today - a).TotalDays < ReviewAfter) return false;
         return !DayOf(shown, out b) || (today - b).TotalDays < ReviewFor;
     }
+    internal static bool ReviewFits(string discordName, bool game) { return !string.IsNullOrEmpty(discordName) && !game; }
+    static bool GameOpen() {
+        foreach (PlayGame g in PlayGame.Choices(null, null, false)) { Process[] ps = Process.GetProcessesByName(g.Proc); foreach (Process p in ps) p.Dispose(); if (ps.Length > 0) return true; }
+        return false;
+    }
     bool ReviewNow() {
         if (ReviewDev) return true;
         if (SignInTask.DevRun || Api.Access == null) return false;
         DateTime today = DateTime.Today, d;
         if (!DayOf(Settings.Get("used_since", ""), out d)) Settings.Set("used_since", FirstDay(Journal.All(), today));
         if (!ReviewDue(Settings.Get("used_since", ""), Settings.Get("review_shown", ""), Settings.Get("review_done", "0"), today)) return false;
+        if (!ReviewFits(License.DiscordName, GameOpen())) return false;
         if (!DayOf(Settings.Get("review_shown", ""), out d)) Settings.Set("review_shown", DayText(today));
         return true;
     }
@@ -91,12 +98,18 @@ partial class MainForm {
         } catch { return false; }
     }
     // The third card at the top of Home: help on Discord, the request, or an update of the game.
+    LinkText reviewNo;
     void UpdateHelpCard() {
-        fnOn = FnNews(); if (fnOn) { reviewOn = false; hqVal[2].Text = "Fortnite was updated"; hqSub[2].Text = "See what it changed here"; hqGo[2].Text = "Check it"; hqIcon[2].Key = "gamemode"; return; }
-        reviewOn = ReviewNow();
-        hqVal[2].Text = reviewOn ? "How is it going?" : "Need help?"; hqSub[2].Text = reviewOn ? "Tell other players, good or bad" : "Ask us and other players";
+        fnOn = FnNews(); if (fnOn) { reviewOn = false; ReviewNoShow(); hqVal[2].Text = "Fortnite was updated"; hqSub[2].Text = "See what it changed here"; hqGo[2].Text = "Check it"; hqIcon[2].Key = "gamemode"; return; }
+        reviewOn = ReviewNow(); ReviewNoShow();
+        hqVal[2].Text = reviewOn ? "How is it going?" : "Need help?"; hqSub[2].Text = reviewOn ? "Good or bad, tell us" : "Ask us and other players";
         hqGo[2].Text = reviewOn ? "Write a review" : "Open Discord"; hqIcon[2].Key = reviewOn ? "news" : "help";
     }
+    // The way out of the request: one press and it never comes back.
+    void ReviewNoShow() {
+        reviewNo.Visible = reviewOn; if (reviewOn) reviewNo.BringToFront();
+    }
+    void ReviewNever() { Settings.Set("review_done", "1"); UpdateHelpCard(); SetStatus("All right. We will not ask again."); }
     void HelpCardClick() {
         if (fnOn) { Settings.Set("fn_shown", fnTicks); GoTo(Array.IndexOf(PageKeys, "fixes")); UpdateHelpCard(); return; }
         if (!reviewOn) { OpenInvite(); return; }

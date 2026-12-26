@@ -392,6 +392,8 @@ static class SelfTest {
                 Check("review request: only after a week, two weeks at most, once",
                     !MainForm.ReviewDue("2026-03-14", "", "0", t) && MainForm.ReviewDue("2026-03-13", "", "0", t) && MainForm.ReviewDue("2026-01-01", "2026-03-07", "0", t)
                     && !MainForm.ReviewDue("2026-01-01", "2026-03-06", "0", t) && !MainForm.ReviewDue("2026-01-01", "", "1", t) && !MainForm.ReviewDue("", "", "0", t) && !MainForm.ReviewDue("yesterday", "", "0", t), "");
+                Check("review request: only for an account with Discord, never while a game runs",
+                    MainForm.ReviewFits("Player", false) && !MainForm.ReviewFits("Player", true) && !MainForm.ReviewFits("", false) && !MainForm.ReviewFits(null, false), "");
                 Check("review request: the first day is the oldest change, or today",
                     MainForm.FirstDay(new List<JournalEntry>(), t) == "2026-03-20"
                     && MainForm.FirstDay(new List<JournalEntry> { new JournalEntry { Time = "2026-02-02 10:00:00" }, new JournalEntry { Time = "2026-01-05 09:00:00" }, new JournalEntry { Time = "x" }, new JournalEntry() }, t) == "2026-01-05", "");

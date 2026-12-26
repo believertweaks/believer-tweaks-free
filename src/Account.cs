@@ -102,8 +102,8 @@ static class Api {
         switch (r.Error) {
             case "offline": return "No connection to the server. Check your internet and try again. Your tweaks can still be reverted offline.";
             case "invalid_credentials": return "Wrong e-mail or password.";
-            case "expired": return "The sign-in took too long. Press Continue with Discord again.";
-            case "denied": return "Sign-in was cancelled in the browser. Press Continue with Discord to try again.";
+            case "expired": return "The sign-in took too long. Press Sign in again.";
+            case "denied": return "Sign-in was cancelled in the browser. Press Sign in to try again.";
             case "discord_error": return "Discord did not confirm the sign-in. Try again in a minute.";
             case "discord_not_configured": return "Sign-in with Discord is not set up on the server yet.";
             case "invalid_nickname": return "Use 2-24 letters, digits, spaces, dots, dashes or underscores.";
@@ -120,7 +120,7 @@ static class Api {
             case "invalid_code": return "This promo code is not valid.";
             case "already_used": return "You have already used this code.";
             case "not_on_sale": return "Pro is not on sale yet. Watch our Discord server for the launch.";
-            case "no_subscription": return "This Discord account has no subscription. If you paid with another Discord account, sign in with that one.";
+            case "no_subscription": return "This account has no subscription. If you paid with another account, sign in with that one.";
             default: return "Server error (" + r.Error + "). Try again later.";
         }
     }

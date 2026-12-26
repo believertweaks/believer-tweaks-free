@@ -116,7 +116,7 @@ partial class MainForm {
     bool planSeen, planAsking; DateTime planAsked = DateTime.MinValue;
 
     void BuildProPage() {
-        Panel p = planPage = NewPage("Plus and Premium", "What they add to Free. One app, the same Discord account.");
+        Panel p = planPage = NewPage("Plus and Premium", "What they add to Free. One app, the same account.");
         int h = Theme.Large ? 352 : 312;
         planPlusNo = PlanCard(p, 24, h, 1, "Plus", "2 PCs", new[] { "Pages for FPS, GPU, input, network and system", "Game Mode: more CPU for the game you play", "Checks: bottleneck, latency, network, mouse",
             "Find the lag and your best Fortnite region", "Settings Guard puts back what gets reset" }, out planPlusPrice);
