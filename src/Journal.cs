@@ -4,11 +4,12 @@ using System.Collections.Generic;
 using System.IO;
 
 static class AppInfo {
-    public const string Version = "4.0.4";
+    public const string Version = "4.0.5";
     // What changed in this version, for the Settings page: short lines. The full history is below.
     // The installer's "What is new" shows the first 4, two lines each: keep them under ~105 characters.
     public static readonly string[] News = {
-        "Sign in with Discord or with an e-mail and a password, on a page in your browser.",
+        "New Account page: your plan, PCs, codes and sign-in in one place. A PC is removed only after you confirm.",
+        "New sign-in screen: Create account or Sign in, then Discord or an e-mail and a password.",
         "The request for a review on Home has a No thanks now: one press and it never comes back.",
         "Safer updates: a new version is downloaded into a folder that other programs cannot change.",
         "Installed outside Program Files? Other programs can no longer change the files in the app's own folder.",
@@ -28,6 +29,7 @@ static class AppInfo {
         "Get Pro shows Plus and Premium side by side, with prices and what each adds for the parts of this PC.",
     };
     public const string Changelog =
+        "4.0.5  A new sign-in screen: pick Create account or Sign in, then Discord or an e-mail. The code to compare with the page in your browser is easier to read. The Account page is new: your plan, your PCs, the name, promo and creator codes, and a link to your account online. Removing a PC asks first.\r\n" +
         "4.0.4  The button is called Sign in now: the page in your browser takes Discord or an e-mail and a password. The request for a review on Home can be turned off for good with No thanks, and it stays away while a game runs. In the full app, the timer row of Game Mode no longer sends you to a retired setting: newer Windows gives each program its own timer.\r\n" +
         "4.0.3  Safer updates and installs. A new version is downloaded into a folder that only administrators can write to, so no other program can swap the file before it starts. When the app is installed outside Program Files, in a folder of its own, that folder now gets the same rules as Program Files. With other files in the same folder its rules stay as they are.\r\n" +
         "4.0.2  Fixed: when Windows refused one setting, every later change stopped with \"No settings changed. Cannot verify rollback files.\" Such a setting no longer blocks the others, and a PC that is stuck is put right when the app starts. Your saved original settings stay as they are.\r\n" +

@@ -213,6 +213,10 @@ static class Icons {
                 g.DrawLine(p, 12f, 3.5f, 12f, 15f); g.DrawLines(p, new PointF[] { P(7.2f, 10.4f), P(12f, 15.2f), P(16.8f, 10.4f) });
                 g.DrawLines(p, new PointF[] { P(4f, 15.5f), P(4f, 20f), P(20f, 20f), P(20f, 15.5f) });
                 break;
+            case "mail":  // an envelope
+                using (GraphicsPath gp = G.RR(new Rectangle(3, 5, 18, 14), 3)) g.DrawPath(p, gp);
+                g.DrawLines(p, new PointF[] { P(4.2f, 7.6f), P(12f, 13.4f), P(19.8f, 7.6f) });
+                break;
             case "refresh":
                 g.DrawArc(p, 4f, 4f, 16f, 16f, 0f, 300f);
                 g.DrawLines(p, new PointF[] { P(14.6f, 1.3f), P(16f, 5.1f), P(12.1f, 5.8f) });
@@ -307,6 +311,8 @@ class NavBtn : Control {
     public Color IconColor = Color.Empty;  // fixed icon colour (brand mark), otherwise it follows the text
     public Color Dot = Color.Empty;        // small status dot at the right edge (Color.Empty = none)
     public bool Profile; public string Sub = ""; public Color SubDot = Color.Empty;
+    Image pic; public void SetPic(Image i) { if (pic != null) pic.Dispose(); pic = i; Invalidate(); }  // the account card: the picture of the account, else the first letter
+    protected override void Dispose(bool d) { if (d && pic != null) { pic.Dispose(); pic = null; } base.Dispose(d); }
     Color lit = Color.Empty; public Color Lit { get { return lit; } set { if (lit == value) return; lit = value; Invalidate(); } }  // icon and name in this colour: Game Mode while it is on, Get Pro
     public bool Compact;  // icon only (narrow sidebar, top bar); the name is shown as a tooltip
     public NavBtn(string key, string name) {
@@ -337,10 +343,8 @@ class NavBtn : Control {
         if (sel || hov > 0.02f) using (GraphicsPath gp = G.RR(new Rectangle(0, 0, Width - 1, Height - 1), Height / 2))
             using (SolidBrush b = new SolidBrush(sel ? Theme.Sel : Color.FromArgb((int)(150 * hov), Theme.CardHi))) g.FillPath(b, gp);
         int a = Height - 8, ay = 4;
-        using (SolidBrush ab = new SolidBrush(Theme.CardHi)) g.FillEllipse(ab, 4, ay, a, a);
-        using (Pen ap = new Pen(Theme.Border)) g.DrawEllipse(ap, 4, ay, a, a);
-        string letter = name.Length > 0 ? name.Substring(0, 1).ToUpper() : "?";
-        TextRenderer.DrawText(g, letter, Theme.Small, new Rectangle(4, ay, a + 1, a + 1), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        AvatarView.Face(g, new Rectangle(4, ay, a, a), pic, name, SubDot == Theme.On, Theme.Small);
+
         if (!SubDot.IsEmpty) using (SolidBrush db = new SolidBrush(SubDot)) using (Pen rp = new Pen(bg, 2f)) { g.FillEllipse(db, 4 + a - 8, ay + a - 8, 8, 8); g.DrawEllipse(rp, 4 + a - 8, ay + a - 8, 8, 8); }
         TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(a + 12, 0, Width - a - 18, Height), c, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
@@ -372,9 +376,8 @@ class NavBtn : Control {
     }
     void PaintProfile(Graphics g, Color c) {
         int a = 30, ay = (Height - a) / 2;
-        using (GraphicsPath av = G.RR(new Rectangle(8, ay, a, a), 8)) using (SolidBrush ab = new SolidBrush(Theme.CardHi)) g.FillPath(ab, av);
-        string letter = name.Length > 0 ? name.Substring(0, 1).ToUpper() : "?";
-        TextRenderer.DrawText(g, letter, Theme.Bold, new Rectangle(8, ay, a + 1, a + 1), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        AvatarView.Face(g, new Rectangle(8, ay, a, a), pic, name, SubDot == Theme.On, Theme.Bold);
+
         TextRenderer.DrawText(g, name, Theme.Bold, new Rectangle(48, Height / 2 - 18, Width - 68, 18), Theme.Text, TextFormatFlags.NoPadding | TextFormatFlags.Bottom | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         int sx = 46;
         if (!SubDot.IsEmpty) { using (SolidBrush db = new SolidBrush(SubDot)) g.FillEllipse(db, 47, Height / 2 + 6, 6, 6); sx = 57; }
@@ -560,7 +563,7 @@ static class Anim {
 // Rounded, anti-aliased button whose colour fades on hover and darkens while pressed.
 class AButton : Button {
     Color baseC = Theme.CardHi, hoverC = Theme.CardHi, fill = Theme.CardHi; float h; bool down;
-    public int Radius = 8;
+    public int Radius = 8; public string Glyph = "";  // Glyph: a drawing of Icons in front of the text
     public AButton() {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; BackColor = Color.Transparent;
@@ -587,6 +590,15 @@ class AButton : Button {
         }
         if (Focused && ShowFocusCues) using (GraphicsPath gp2 = G.RR(new Rectangle(1, 1, Width - 3, Height - 3), Radius - 1)) using (Pen p = new Pen(Color.FromArgb(120, Theme.Contrast(c)), 1f)) g.DrawPath(p, gp2);
         Font f = TextRenderer.MeasureText(Text, Font).Width > Width - 8 ? Theme.Small : Font;
+        if (Glyph.Length > 0) {
+            Color gc = Enabled ? Theme.Contrast(c) : Theme.Dim; int tw = TextRenderer.MeasureText(g, Text, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width, x0 = Math.Max(10, (Width - tw - 32) / 2);
+            using (Pen ip = new Pen(gc, 2f)) {
+                ip.StartCap = LineCap.Round; ip.EndCap = LineCap.Round; ip.LineJoin = LineJoin.Round; GraphicsState st = g.Save();
+                g.TranslateTransform(x0, (Height - 21f) / 2f); g.ScaleTransform(21f / 24f, 21f / 24f); Icons.Draw(g, ip, Glyph); g.Restore(st);
+            }
+            TextRenderer.DrawText(g, Text, f, new Rectangle(x0 + 32, 0, Width - x0 - 34, Height), gc, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            return;
+        }
         TextRenderer.DrawText(g, Text, f, ClientRectangle, Enabled ? Theme.Contrast(c) : Theme.Dim,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }

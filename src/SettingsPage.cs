@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 partial class MainForm {
     const string NotifySub = "Small messages in the corner of this window.";
-    const string FreeList = "10 basic tweaks\r\nOne-click optimize\r\nCleanup and startup\r\nRevert everything";
+    const string FreeList = "Nearly 100 settings\r\nPC Check and FPS benchmark\r\nCleanup, startup and fixes\r\nRevert everything";
     const string ProList = "30 tweaks, more than 200 settings\r\nLatency and mouse tests\r\nGame Mode, Boost-Ups\r\nRevert everything";
     SegBar setClose; Toggle setRun; bool setRunBusy;
 

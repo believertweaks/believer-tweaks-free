@@ -348,25 +348,32 @@ class IconBtn : Control {
     }
 }
 
-// Round profile picture: the Discord avatar when there is one, otherwise the first letter of the name.
+// Round profile picture: the Discord avatar when there is one, otherwise the first letter of the name. Dot: the small state mark at its edge.
 class AvatarView : Control {
-    Image img; string letter = "?";
-    public AvatarView() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
+    Image img; string letter = "?"; Color dot = Color.Empty;
+    public AvatarView() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false); TabStop = false; }
     public string Letter { get { return letter; } set { letter = value ?? "?"; Invalidate(); } }
+    public Color Dot { get { return dot; } set { dot = value; Invalidate(); } }
     public void SetImage(Image i) { if (img != null) img.Dispose(); img = i; Invalidate(); }
     protected override void Dispose(bool disposing) { if (disposing && img != null) img.Dispose(); base.Dispose(disposing); }
-    protected override void OnPaint(PaintEventArgs e) {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.Clear(FlatCheck.Bg(this));
-        Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+    // The picture or the letter in a circle. known: somebody is signed in, so the letter is in the colour of the app.
+    public static void Face(Graphics g, Rectangle r, Image pic, string name, bool known, Font f) {
+        string s = string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpper();
         using (GraphicsPath gp = new GraphicsPath()) {
             gp.AddEllipse(r);
-            if (img != null) { g.SetClip(gp); g.DrawImage(img, r); g.ResetClip(); }
-            else {
-                using (SolidBrush lb = new SolidBrush(Theme.CardHi)) g.FillPath(lb, gp);
-                using (Font f = new Font(Theme.Title.FontFamily, Height * 0.3f, FontStyle.Bold, GraphicsUnit.Pixel))
-                    TextRenderer.DrawText(g, letter, f, r, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (pic != null) {
+                using (TextureBrush tb = new TextureBrush(pic, WrapMode.Clamp)) { tb.TranslateTransform(r.X, r.Y); tb.ScaleTransform(r.Width / (float)pic.Width, r.Height / (float)pic.Height); g.FillPath(tb, gp); }
+                return;
             }
-            using (Pen p = new Pen(Theme.Border, 1.5f)) g.DrawPath(p, gp);
+            using (SolidBrush b = new SolidBrush(known ? Anim.Mix(Theme.Card, Theme.Accent, 0.2f) : Theme.CardHi)) g.FillPath(b, gp);
+            TextRenderer.DrawText(g, s, f, new Rectangle(r.X, r.Y, r.Width + 1, r.Height + 1), known ? Theme.Accent : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; Color bg = FlatCheck.Bg(this); g.Clear(bg);
+        using (Font f = new Font(Theme.Title.FontFamily, Height * 0.4f, FontStyle.Bold, GraphicsUnit.Pixel)) Face(g, new Rectangle(0, 0, Width - 1, Height - 1), img, letter, true, f);
+        if (dot.IsEmpty) return;
+        int d = Math.Max(10, Height / 5); Rectangle at = new Rectangle(Width - d - 3, Height - d - 3, d, d);
+        using (SolidBrush edge = new SolidBrush(bg)) g.FillEllipse(edge, at.X - 3, at.Y - 3, d + 6, d + 6); using (SolidBrush b = new SolidBrush(dot)) g.FillEllipse(b, at);
     }
 }

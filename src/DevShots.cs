@@ -30,6 +30,7 @@ partial class MainForm {
 
     // The window's own picture (PrintWindow), so the shots work off screen and never cover or take the focus from what the user is doing.
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
     internal static bool Quiet;
     protected override bool ShowWithoutActivation { get { return Quiet; } }
     // "--catalog <file>": writes the website's catalog.js, the real list of library settings. Changes nothing.
@@ -71,7 +72,8 @@ partial class MainForm {
         f.Refresh(); Application.DoEvents();  // paint every control now: an off-screen window paints lazily
         using (Bitmap b = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb))
         using (Bitmap d = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb)) {
-            using (Graphics g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); try { PrintWindow(f.Handle, dc, 3); } finally { g.ReleaseHdc(dc); } }  // client area, full content
+            // The first picture can come from a frame that Windows has not finished (old pixels where the buttons are): it is thrown away.
+            for (int k = 0; k < 2; k++) { DwmFlush(); using (Graphics g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); try { PrintWindow(f.Handle, dc, 3); } finally { g.ReleaseHdc(dc); } } }  // client area, full content
             // An off-screen window sometimes hands PrintWindow a panel it has not drawn yet (pure black). The app never
             // paints pure black, so those pixels are taken from the window's own drawing of itself.
             f.DrawToBitmap(d, r);
@@ -122,7 +124,7 @@ partial class MainForm {
             f.Show(); Settle(1500);
             // one browser round: press the button, check the page, then finish (or cancel) on the server's test page
             Func<string, bool> browser = delegate(string extra) {
-                f.GateShow("signin"); f.GateSubmit();
+                f.GateShow("signin"); f.LoginStart("discord");
                 if (!wait(delegate { return f.gateView == "waiting" && f.loginUrl != null; }, 15000)) return false;
                 string page = HttpGet(f.loginUrl);
                 bool same = f.gateCode.Text.Length == 4 && page.Contains(f.gateCode.Text);
@@ -131,7 +133,8 @@ partial class MainForm {
                 return same;
             };
             check("licensing is enforced in this build", License.Enforced);
-            check("sign-in screen is shown on start", f.gate.Visible && f.gMain.Text == "Sign in");
+            check("sign-in screen is shown on start", f.gate.Visible && f.gDiscord.Visible && f.gateTabs.Visible && f.gateNew == Edition.IsFree);
+            check("the e-mail button follows the server", wait(delegate { return f.gMain.Visible == HttpGet(Api.Base + "/api/version?app=" + Edition.Id).Replace(" ", "").Contains("\"email_login\":true"); }, 8000));
             // the server for this test runs with FN_DISCORD_INVITE=https://discord.gg/btgatetest
             check("sign-in screen shows the Discord link from the server", wait(delegate { return f.gateDiscord.Visible && DiscordInvite == "https://discord.gg/btgatetest"; }, 10000));
             check("the browser page shows the same code as the app", browser("&id=" + discordId + "&name=Tester"));
@@ -226,11 +229,12 @@ partial class MainForm {
                 }
                 if (only.Contains("update")) f.UpSample(int.Parse(Environment.GetEnvironmentVariable("BT_SHOTS_UPDATE") ?? "0"));  // 0 there, 1 downloading, 2 failed, 3 browser only, 4 nothing new
                 if (only.Contains("review")) { ReviewDev = true; f.UpdateHelpCard(); }  // with home: the request for a review
-                if (only.Contains("gate")) { f.ShowGate(); Settle(900); foreach (string v in new[] { "signin", "waiting", "signin" }) { f.GateShow(v); if (v == "waiting") f.gateCode.Text = "7K2Q"; Settle(300); Snap(f, Path.Combine(dir, "gate_" + v + ".png")); } f.HideGate(); Settle(200); }
+                if (only.Contains("gate")) { f.gNick.Text = "Tester"; f.gateCode.Text = "7K2Q"; foreach (string v in new[] { "create", "signin", "waiting", "nick" }) { f.ShowGate(v == "create"); Settle(v == "create" ? 900 : 300); if (v != "create") f.GateShow(v); Settle(300); Snap(f, Path.Combine(dir, "gate_" + v + ".png")); } f.HideGate(); Settle(200); }
                 foreach (string sz in (Environment.GetEnvironmentVariable("BT_SHOTS_SIZES") ?? "1240x800").Split(',')) {
                     string[] wh = sz.Split('x'); f.DevFullSize(new Size(int.Parse(wh[0]), int.Parse(wh[1]))); Settle(300);
                     foreach (string key in only.Split(',')) {
                         int pi = Array.IndexOf(f.navKeys, key); if (pi < 0) continue;
+                        if (key == "account") for (int k = 0; k < 4; k++) { f.GoTo(pi); f.AccountSample(k); Settle(500); PageView av = (PageView)f.pages[pi]; Snap(f, Path.Combine(dir, "account" + k + "_" + sz + ".png")); if (av.Range > 0) { av.Pos = av.Range; Settle(350); Snap(f, Path.Combine(dir, "account" + k + "_" + sz + "_end.png")); av.Pos = 0; } f.AccountSampleEnd(); }  // made-up accounts
                         f.GoTo(pi); Settle(key == "home" && Environment.GetEnvironmentVariable("BT_SHOTS_WARM") != null ? 30000 : key == "home" || key == "library" ? 3500 : 1300); PageView pv = (PageView)f.pages[pi]; int part = 1;
                         Snap(f, Path.Combine(dir, key + "_" + sz + ".png"));
                         while (pv.Pos < pv.Range && part < 6) { pv.Pos += pv.ClientSize.Height - 60; Settle(350); part++; Snap(f, Path.Combine(dir, key + "_" + sz + "_" + part + ".png")); }
@@ -280,7 +284,10 @@ partial class MainForm {
             f.GoTo(Array.IndexOf(f.navKeys, Edition.IsFree ? "tweaks" : "fps")); Settle(800); Snap(f, Path.Combine(dir, "full_tweaks.png"));
             f.SetFull(false, false); f.GoTo(0); Settle(400);
             // the sign-in screen (shown for real only when ServerConfig.cs is filled in)
-            f.ShowGate(); Settle(1200);
+            { int ai = Array.IndexOf(f.navKeys, "account"); PageView av = (PageView)f.pages[ai]; f.GoTo(ai);
+              for (int k = 0; k < 4; k++) { f.AccountSample(k); av.Pos = 0; Settle(500); Snap(f, Path.Combine(dir, "account_" + k + ".png")); if (av.Range > 0) { av.Pos = av.Range; Settle(300); Snap(f, Path.Combine(dir, "account_" + k + "_end.png")); av.Pos = 0; } }
+              f.AccountSampleEnd(); f.GoTo(0); }
+            f.ShowGate(true); Settle(1200); Snap(f, Path.Combine(dir, "gate_create.png")); f.gateNew = false;
             f.gateCode.Text = "K7QM"; f.gNick.Text = "Tester";
             foreach (string v in new string[] { "signin", "waiting", "nick" }) {
                 f.GateShow(v); Settle(300);

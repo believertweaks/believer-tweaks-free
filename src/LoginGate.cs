@@ -10,20 +10,70 @@ using System.Linq;
 using System.Windows.Forms;
 
 class GatePanel : Panel {
+    public const int Left0 = 430;
     public GatePanel() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); BackColor = Theme.Bg; }
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Theme.Bg);
-        Rectangle left = new Rectangle(0, 0, 430, Height);
-        using (GraphicsPath lp = new GraphicsPath()) {
-            lp.AddRectangle(left); G.HeroFill(g, lp, left);
-        }
-        using (Pen edge = new Pen(Theme.Border)) g.DrawLine(edge, 430, 0, 430, Height);
+        Rectangle left = new Rectangle(0, 0, Left0, Height);
+        using (GraphicsPath lp = new GraphicsPath()) { lp.AddRectangle(left); G.HeroFill(g, lp, left); }
+        using (Pen edge = new Pen(Theme.Border)) g.DrawLine(edge, Left0, 0, Left0, Height);
+        Rectangle logo = new Rectangle(48, 48, 44, 44);
+        using (GraphicsPath gp = G.RR(logo, 11)) using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillPath(b, gp);
+        TextRenderer.DrawText(g, "BT", Theme.Head, new Rectangle(49, 49, 44, 44), Theme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 }
 
+// Two choices next to each other, one of them on: "Create account" and "Sign in". Arrow keys, Space and Enter work too.
+class TwoTabs : Control {
+    readonly string a, b; bool second; int over = -1; public event Action Picked;
+    public TwoTabs(string first, string other) {
+        a = first; b = other; Cursor = Cursors.Hand; TabStop = true; AccessibleRole = AccessibleRole.PageTabList; Name1();
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+    }
+    void Name1() { AccessibleName = (second ? b : a) + ", chosen. The other choice: " + (second ? a : b); }
+    public bool Second { get { return second; } set { second = value; Name1(); Invalidate(); } }
+    void Pick(bool v) { if (v == second) return; Second = v; if (Picked != null) Picked(); }
+    protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+    protected override void OnKeyDown(KeyEventArgs e) {
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Left) Pick(false); else if (e.KeyCode == Keys.Right) Pick(true); else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) Pick(!second); else return;
+        e.Handled = true;
+    }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); if (e.Button == MouseButtons.Left) Pick(e.X >= Width / 2); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int n = e.X >= Width / 2 ? 1 : 0; if (n != over) { over = n; Invalidate(); } }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); over = -1; Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+        using (GraphicsPath gp = G.RR(new Rectangle(0, 0, Width - 1, Height - 1), 10)) using (SolidBrush s = new SolidBrush(Theme.Card)) using (Pen p = new Pen(Theme.Border)) { g.FillPath(s, gp); g.DrawPath(p, gp); }
+        int half = (Width - 8) / 2;
+        for (int i = 0; i < 2; i++) {
+            bool on = (i == 1) == second; Rectangle r = new Rectangle(4 + i * half, 4, half - 1, Height - 9);
+            if (on) using (GraphicsPath gp = G.RR(r, 7)) using (SolidBrush s = new SolidBrush(Anim.Mix(Theme.CardHi, Theme.Text, 0.05f))) g.FillPath(s, gp);
+            TextRenderer.DrawText(g, i == 0 ? a : b, Theme.Bold, r, on || over == i ? Theme.Text : Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+        if (Focused && ShowFocusCues) Keyb.Ring(g, new Rectangle(1, 1, Width - 3, Height - 3), 9);
+    }
+}
+
+// The code of the sign-in, one tile for each letter: easy to compare with the page in the browser.
+class CodeTiles : Control {
+    public CodeTiles() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false); TabStop = false; AccessibleRole = AccessibleRole.StaticText; }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); AccessibleName = "Code " + string.Join(" ", Array.ConvertAll(Text.ToCharArray(), delegate(char c) { return c.ToString(); })); Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+        for (int i = 0; i < Text.Length; i++) {
+            Rectangle r = new Rectangle(i * 76, 0, 64, Height - 1);
+            using (GraphicsPath gp = G.RR(r, 11)) using (SolidBrush b = new SolidBrush(Theme.Card)) using (Pen p = new Pen(Anim.Mix(Theme.Border, Theme.Accent, 0.35f))) { g.FillPath(b, gp); g.DrawPath(p, gp); }
+            TextRenderer.DrawText(g, Text.Substring(i, 1), Theme.Huge, r, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        }
+    }
+}
 partial class MainForm {
     internal static readonly Color DiscordBlue = Color.FromArgb(88, 101, 242);
-    GatePanel gate; Panel gateForm; Label gateTitle, gateSub, gateMsg, gatePlans, gateCode, gateWait;
+    GatePanel gate; Panel gateForm; Label gateTitle, gateSub, gateMsg, gateWait; CodeTiles gateCode; TwoTabs gateTabs; AButton gDiscord; AvatarView gFace;
+    bool gateNew, gateMail = true; string loginWay = "";  // gateNew: "Create account" is chosen; gateMail: the server takes an e-mail and a password; loginWay: which page the browser opens
     Field gNick; ComboBox gMove; Button gMain; string gateView = "signin";
     Dictionary<string, object> moveInfo;  // the server's answer when the plan has no room: limit, devices, moves_left, next_move
     string loginPoll, loginUrl; DateTime loginUntil; Timer loginTimer; bool loginBusy;
@@ -32,20 +82,18 @@ partial class MainForm {
 
     void BuildGate() {
         gate = new GatePanel(); gate.SetBounds(0, 0, WinW, WinH); gate.Visible = false; gate.MouseDown += Drag; Controls.Add(gate);
-        // brand side
-        RoundPanel lg = new RoundPanel(); lg.SetBounds(48, 56, 52, 52); lg.BackColor = Theme.Accent; using (System.Drawing.Drawing2D.GraphicsPath gp = G.RR(new Rectangle(0, 0, 52, 52), 12)) lg.Region = new Region(gp); gate.Controls.Add(lg);
-        Label bt = Lbl(lg, "BT", Theme.Head, Theme.OnAccent, 0, 14, 52, 24); bt.TextAlign = ContentAlignment.MiddleCenter; bt.BackColor = Theme.Accent;
-        Label nm = Lbl(gate, Edition.Name, Theme.Title, Theme.Text, 44, 124, 370, 40); nm.BackColor = Color.Transparent;
-        Label tg = Lbl(gate, "Tune Windows for Fortnite, measure the result and undo any change.", Theme.Body, Theme.Dim, 48, 168, 340, 40); tg.BackColor = Color.Transparent;
+        // brand side (the logo is painted by GatePanel)
+        Lbl(gate, "Believer Tweaks", Theme.Head, Theme.Text, 102, 48, 300, 24).BackColor = Color.Transparent;
+        Lbl(gate, Edition.IsFree ? "Free" : "Plus and Premium", Theme.Small, Theme.Dim, 102, 71, 300, 20).BackColor = Color.Transparent;
+        Label hl = Lbl(gate, "Get Windows ready\r\nfor Fortnite", Theme.Title, Theme.Text, 44, 128, 370, 76); hl.BackColor = Color.Transparent;
+        Label tg = Lbl(gate, "Change settings, measure, undo.", Theme.Body, Theme.Dim, 47, 208, 360, 22); tg.BackColor = Color.Transparent;
         string[] pts = Edition.IsFree
-            ? new string[] { (Tweaks.Live.Count + Catalog.Items.Count()) + " settings, each on its own switch", "One-click optimize with a restore point", "PC Check, FPS benchmark, cleanup and fixes", "Every change journaled and reversible" }
-            : new string[] { "30 tweaks and more than 200 settings", "Latency test and mouse polling test", "Game Mode and Boost-Ups", "Every change journaled and reversible" };
-        for (int i = 0; i < pts.Length; i++) {
-            Label dot = Lbl(gate, "✓", Theme.Bold, Theme.Text, 48, 236 + i * 34, 20, 22); dot.BackColor = Color.Transparent;
-            Label t = Lbl(gate, pts[i], Theme.Body, Theme.Text, 72, 236 + i * 34, 330, 22); t.BackColor = Color.Transparent;
+            ? new string[] { "tweaks", (Tweaks.Live.Count + Catalog.Items.Count()) + " settings, each with its own switch", "check", "PC Check finds what holds this PC back", "bench", "FPS benchmark before and after", "backups", "Every change can be undone" }
+            : new string[] { "tweaks", "30 tweaks and more than 200 settings", "gamemode", "Game Mode and Boost-Ups", "latency", "Latency and mouse polling tests", "backups", "Every change can be undone" };
+        for (int i = 0; i < pts.Length; i += 2) {
+            IconBox ic = new IconBox(pts[i]); ic.Tint = Theme.Ice; ic.BackColor = Color.Transparent; ic.SetBounds(46, 251 + i * 21, 30, 30); gate.Controls.Add(ic);
+            Lbl(gate, pts[i + 1], Theme.Body, Theme.Text, 84, 259 + i * 21, 330, 22).BackColor = Color.Transparent;
         }
-        gatePlans = Lbl(gate, Edition.IsFree ? "Free with an account.\r\n\r\nWant everything? Believer Tweaks Pro has 30 tweaks, a library of more than 200 settings, a latency test and Game Mode." : "The full app opens with Plus or Premium.\r\n\r\nOn Free? Believer Tweaks Free has the basic tweaks, free with an account.", Theme.Small, Theme.Dim, 48, 404, 350, 90);
-        gatePlans.BackColor = Color.Transparent;
         gateDiscord = LinkLike(gate, "Join our Discord community", 48, 610, 360, delegate { OpenInvite(); }); gateDiscord.BackColor = Color.Transparent;
         LinkLike(gate, "Revert everything (works without an account)", 48, 640, 360, delegate { RevertAll(); }).BackColor = Color.Transparent;
         ShowInvite();
@@ -57,12 +105,16 @@ partial class MainForm {
         gateForm = new Panel(); gateForm.SetBounds(430 + (WinW - 430 - 440) / 2, 150, 440, 480); gateForm.BackColor = Theme.Bg; gate.Controls.Add(gateForm);
         gateTitle = Lbl(gateForm, "", Theme.Title, Theme.Text, 0, 0, 440, 40);
         gateSub = Lbl(gateForm, "", Theme.Body, Theme.Dim, 2, 44, 430, 60);
-        gateCode = Lbl(gateForm, "", new Font("Consolas", 30f, FontStyle.Bold), Theme.Text, 0, 110, 440, 60); gateCode.TextAlign = ContentAlignment.MiddleLeft;
-        gateWait = Lbl(gateForm, "", Theme.Small, Theme.Dim, 2, 176, 430, 20);
-        gNick = Txt(gateForm, 0, 0, 440, false); gNick.Font = new Font("Segoe UI", 11f); gNick.MaxLength = 24; gNick.Height = 40;
+        gateTabs = new TwoTabs("Create account", "Sign in"); gateTabs.SetBounds(0, 104, 440, 46); gateForm.Controls.Add(gateTabs);
+        gateTabs.Picked += delegate { gateNew = !gateTabs.Second; GateShow("signin"); };
+        gDiscord = (AButton)Btn(gateForm, "Continue with Discord", false, 0, 170, 440, delegate { LoginStart("discord"); }); gDiscord.Height = 50; gDiscord.Glyph = "discord"; gDiscord.SetBase(DiscordBlue, Anim.Mix(DiscordBlue, Color.White, 0.12f));
+        gateCode = new CodeTiles(); gateCode.SetBounds(1, 112, 300, 72); gateForm.Controls.Add(gateCode);
+        gateWait = Lbl(gateForm, "", Theme.Small, Theme.Dim, 0, 200, 430, 20);
+        gFace = new AvatarView(); gFace.SetBounds(0, 112, 64, 64); gateForm.Controls.Add(gFace);
+        gNick = Txt(gateForm, 0, 0, 440, false); gNick.Font = Fonts.Poppins("", 10.5f); gNick.TextChanged += delegate { gFace.Letter = gNick.Text.Trim().Length > 0 ? gNick.Text.Trim() : "?"; }; gNick.MaxLength = 24; gNick.Height = 40;
         gNick.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; GateSubmit(); } };
         gMove = Combo(gateForm, 0, 114, 440, new string[] { "" }); gMove.Visible = false; gMove.AccessibleName = "The PC you no longer use";
-        gMain = Btn(gateForm, "", true, 0, 0, 440, delegate { GateSubmit(); }); gMain.Height = 48;
+        gMain = Btn(gateForm, "", true, 0, 0, 440, delegate { GateSubmit(); }); gMain.Height = 50;
         gateMsg = Lbl(gateForm, "", Theme.Small, Theme.Warn, 0, 0, 440, 40);
         loginTimer = new Timer(); loginTimer.Interval = 2000; loginTimer.Tick += delegate { LoginPoll(); };
         GateShow("signin");
@@ -79,17 +131,19 @@ partial class MainForm {
     List<Control> gateLinks = new List<Control>();
 
     void GateShow(string view) {
-        gateView = view; gateMsg.Text = ""; gateMsg.ForeColor = Theme.Warn; gMain.Enabled = true;
+        gateView = view; gateMsg.Text = ""; gateMsg.ForeColor = Theme.Warn; gMain.Enabled = gDiscord.Enabled = true;
+        bool pick = view == "signin"; gateTabs.Visible = gDiscord.Visible = pick; gFace.Visible = view == "nick";
+        ((AButton)gMain).Glyph = pick ? "mail" : ""; ((AButton)gMain).SetBase(pick ? Theme.CardHi : Theme.Accent, Theme.Hover(!pick));
         foreach (Control c in gateLinks) { gateForm.Controls.Remove(c); c.Dispose(); } gateLinks.Clear();
         gateCode.Visible = view == "waiting"; gateWait.Visible = view == "waiting"; gNick.Visible = view == "nick"; gMove.Visible = false;
         int y;
         switch (view) {
             case "waiting":
                 gateTitle.Text = "Finish in your browser";
-                gateSub.Text = "We opened a page in your browser. Check that it shows this code, then sign in there.";
+                gateSub.Text = "A page opened in your browser. Check that it shows the same code, then continue there.";
                 gateWait.Text = "Waiting for your browser...";
-                gMain.Visible = false; y = 214;
-                gateLinks.Add(LinkLike(gateForm, "Open the page again", 0, y, 200, delegate { if (loginUrl != null && !OpenLoginUrl(loginUrl)) GateError("Could not open the browser. Open this address yourself: " + loginUrl); }));
+                gMain.Visible = false; y = 240;
+                gateLinks.Add(LinkLike(gateForm, "Open the page again", 0, y, 200, delegate { if (loginUrl != null && !OpenLoginUrl(LoginPage)) GateError("Could not open the browser. Open this address yourself: " + loginUrl); }));
                 gateLinks.Add(LinkLike(gateForm, "Cancel", 240, y, 200, delegate { LoginStop(); GateShow("signin"); }));
                 ((Label)gateLinks[1]).TextAlign = ContentAlignment.MiddleRight;
                 gateMsg.Location = new Point(0, y + 34);
@@ -97,18 +151,20 @@ partial class MainForm {
             case "nick":
                 gateTitle.Text = "Pick your name";
                 gateSub.Text = "This is how Believer Tweaks greets you. Only you see it, and you can change it later in Account.";
-                gNick.Location = new Point(0, 112); gNick.Width = 440;
-                gMain.Visible = true; gMain.Text = "Continue"; gMain.Location = new Point(0, 170);
-                gateMsg.Location = new Point(0, 230);
+                gNick.Location = new Point(80, 124); gNick.Width = 360;
+                gMain.Visible = true; gMain.Text = "Continue"; gMain.Location = new Point(0, 200);
+                gateMsg.Location = new Point(0, 262);
                 if (gate.Visible) gNick.Focus();
                 break;
             case "move": GateMoveView(); break;
             default:
-                gateTitle.Text = "Sign in";
-                gateSub.Text = Edition.IsFree ? "A page opens in your browser: sign in there with Discord or with your e-mail. Believer Tweaks Free is free." : "A page opens in your browser: sign in there with the account that has Plus or Premium.";
-                gMain.Visible = true; gMain.Text = "Sign in"; gMain.Location = new Point(0, 118);
-                gateMsg.Location = new Point(0, 178);
-                y = 230;
+                gateTabs.Second = !gateNew;
+                gateTitle.Text = gateNew ? "Create your account" : "Welcome back";
+                gateSub.Text = Edition.IsFree ? (gateNew ? "It is free, no payment. Choose how you want to sign in: a page opens in your browser." : "Choose how you signed in before: a page opens in your browser.")
+                    : gateNew ? "Then choose Plus or Premium. A page opens in your browser." : "Use the account that has Plus or Premium. A page opens in your browser.";
+                gMain.Visible = gateMail; gMain.Text = "Continue with e-mail"; gMain.Location = new Point(0, 232);
+                gateMsg.Location = new Point(0, gateMail ? 294 : 232);
+                y = 342;
                 gateLinks.Add(LinkLike(gateForm, "What do you receive?", 0, y, 200, delegate {
                     Msg.Show(this, "With Discord: your user id, name and avatar. Never your e-mail, messages, servers or password, and we cannot post anything.\r\n\r\nWith e-mail: your address and a scrambled form of your password that nobody can read back. You type the password only on our page in the browser, never in this app.", "What do you receive?", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }));
@@ -117,14 +173,18 @@ partial class MainForm {
         foreach (Control c in gateLinks) gateForm.Controls.Add(c);
     }
 
-    void ShowGate() {
-        if (gate == null) return;
+    // Nobody has been signed in here yet: the Free app begins with "Create account".
+    void ShowGate() { ShowGate(Edition.IsFree && Settings.Get("greeted", "0") != "1"); }
+    void ShowGate(bool create) {
+        if (gate == null) return; gateNew = create;
         if (xr != null) xr.Visible = false;  // 4.0: the X-Ray waits for the sign-in (XRayNeeded)
         LoginStop(); SetFull(false, false);  // the sign-in screen is laid out for the normal size
         GateShow("signin"); gate.Visible = true; gate.BringToFront();
         // the public version info tells whether the server is reachable and carries the Discord invite
-        Bg(delegate { ApiResult r = Api.Call("GET", "/api/version?app=" + Edition.Id, null, false); return r.Status == 0 ? "offline" : r.Ok ? "ok" + Api.S(r.Json, "discord") : ""; }, delegate(string s) {
+        bool mail = true;
+        Bg(delegate { ApiResult r = Api.Call("GET", "/api/version?app=" + Edition.Id, null, false); mail = !r.Ok || Api.S(r.Json, "email_login") != "False"; return r.Status == 0 ? "offline" : r.Ok ? "ok" + Api.S(r.Json, "discord") : ""; }, delegate(string s) {
             if (s.StartsWith("ok")) SetInvite(s.Substring(2));
+            if (mail != gateMail) { gateMail = mail; if (gateView == "signin" && gDiscord.Enabled) GateShow("signin"); }
             if (s == "offline" && gateView == "signin") { gateMsg.ForeColor = Theme.Warn; gateMsg.Text = "No connection to the server. Check your internet. Reverting changes works offline (bottom left)."; }
         });
     }
@@ -155,8 +215,8 @@ partial class MainForm {
         });
     }
 
-    void GateBusy(bool b, string msg) { gMain.Enabled = !b; gateMsg.ForeColor = Theme.Dim; gateMsg.Text = msg; }
-    void GateError(string msg) { gMain.Enabled = true; gateMsg.ForeColor = Theme.Warn; gateMsg.Text = msg; }
+    void GateBusy(bool b, string msg) { gMain.Enabled = gDiscord.Enabled = !b; gateMsg.ForeColor = Theme.Dim; gateMsg.Text = msg; }
+    void GateError(string msg) { gMain.Enabled = gDiscord.Enabled = true; gateMsg.ForeColor = Theme.Warn; gateMsg.Text = msg; }
 
     // The sign-in page must be on our own server (http only for a local test server).
     bool OpenLoginUrl(string url) {
@@ -171,13 +231,16 @@ partial class MainForm {
         if (gateView == "nick") { GateSaveNick(); return; }
         if (gateView == "move") { GateMove(); return; }
         if (gateView == "nopro") { OpenCheckout(); return; }
-        LoginStart();
+        LoginStart(gateNew ? "signup" : "signin");
     }
 
     // Set by the automatic test: do not open a real browser.
     internal bool LoginNoBrowser;
 
-    void LoginStart() {
+    // way: discord, signup or signin. The page shows the code of this sign-in first in every case; a server that does not know the word shows all ways.
+    string LoginPage { get { return loginUrl + "&way=" + loginWay; } }
+    void LoginStart(string way) {
+        loginWay = way;
         GateBusy(true, "Opening the browser...");
         Bg(delegate {
             ApiResult r = Api.Call("POST", "/api/discord/start", Body("device_id", Device.Id, "device_name", Environment.MachineName), false);
@@ -188,7 +251,7 @@ partial class MainForm {
             if (code.StartsWith("!")) { GateError(code.Substring(1)); return; }
             gateCode.Text = code; loginUntil = DateTime.Now.AddMinutes(10);
             GateShow("waiting");
-            if (!LoginNoBrowser && !OpenLoginUrl(loginUrl)) GateError("Could not open the browser. Open this address yourself: " + loginUrl);
+            if (!LoginNoBrowser && !OpenLoginUrl(LoginPage)) GateError("Could not open the browser. Open this address yourself: " + loginUrl);
             loginTimer.Start();
         });
     }
@@ -253,7 +316,7 @@ partial class MainForm {
 
     void GateMove() {
         List<Dictionary<string, object>> dv = MoveDevices(moveInfo); int i = dv.Count > 1 ? gMove.SelectedIndex : 0;
-        if (loginPoll == null || DateTime.Now > loginUntil) { LoginStop(); GateShow("signin"); GateError("The sign-in took too long. Press Sign in again."); return; }
+        if (loginPoll == null || DateTime.Now > loginUntil) { LoginStop(); GateShow("signin"); GateError("The sign-in took too long. Start it again."); return; }
         if (loginBusy || i < 0 || i >= dv.Count) return;
         GateBusy(true, "Moving your place to this PC..."); LoginAsk(Api.L(dv[i], "id"));
     }

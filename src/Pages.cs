@@ -31,11 +31,11 @@ partial class MainForm {
     // The menu: the name of a group, then its pages.
     static readonly string[][] sideMenu = { new[] { "General", "update", "home", "check", "fixes", "backups", "settings" }, new[] { "Tools", "bench", "pro" }, new[] { "Optimizations", "tweaks", "library", "clean", "startup" } };
     string[] navKeys = PageKeys;
-    Label lblHomeTitle, lblCount, lblEdition, accMsg, devNote, lblAcc;
+    Label lblHomeTitle, lblCount, lblEdition, accMsg, devNote;
     bool profBusy;
     Panel[] barBack = new Panel[4], barFill = new Panel[4]; Label[] barVal = new Label[4];
     long lastBytes = -1; DateTime lastT; Hw hw = new Hw(); int tick; bool started;
-    Field txtPromo; ListView lvDev; Panel pnlIn, pnlOut; ApiResult lastMe, lastDev;
+    Field txtPromo; Panel pnlIn, pnlOut; ApiResult lastMe, lastDev;
 
     public MainForm() {
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ClientSize = StartSize(); MinimumSize = new Size(WinW, MinH);  // a laptop with 1080 lines at 150% has 672 of them for a window
@@ -239,75 +239,7 @@ void StartBackground() {
         if (License.Enforced && Api.Refresh != null && tick % 3600 == 3599) Bg(delegate { return License.Sync(); }, delegate(string msg) { UpdateEdition(); });
     }
 
-// ---------------------------------------------------------------- Account
-    // Signed in: the name the user picked, the plan (Free / Pro), devices, promo code. E-mail and password are on the website (/account).
-    Button accPro, accUp; AvatarView accAvatar; Label accName, accSub, accPlanTag, accMember, accCreator; Field txtNick, txtCreator; Button accJoin; string accAvatarUrl;
-
-    void BuildAccount() {
-        Panel p = NewPage("Account", "Your name, plan and PCs.");
-        pnlIn = new SubPage(); pnlIn.SetBounds(0, 88, 790, 300); pnlIn.BackColor = Theme.Bg; p.Controls.Add(pnlIn);
-        pnlOut = new SubPage(); pnlOut.SetBounds(0, 88, 790, 900); pnlOut.BackColor = Theme.Bg; pnlOut.Visible = false; p.Controls.Add(pnlOut);
-        // signed out
-        RoundPanel c = Card(24, 0, 742, 150); pnlIn.Controls.Add(c);
-        Lbl(c, "Not signed in", Theme.Head, Theme.Text, 20, 16, 400, 24);
-        Lbl(c, Edition.IsFree ? "Sign in to use Believer Tweaks Free on this PC, with Discord or with your e-mail. It is free: no payment." : "Sign in with the account that has Plus or Premium.", Theme.Small, Theme.Dim, 20, 46, 700, 36);
-        Btn(c, "Sign in", true, 20, 92, 240, delegate { if (NeedServer()) return; ShowGate(); });
-        accMsg = Lbl(c, "", Theme.Small, Theme.Warn, 280, 100, 440, 36);
-        devNote = Lbl(pnlIn, "Licensing is not configured in this build (developer mode): every feature is unlocked. To require sign-in, fill in the server address and public key in ServerConfig.cs and rebuild.", Theme.Small, Theme.Dim, 28, 164, 710, 40);
-
-        // signed in: profile
-        RoundPanel a = Card(24, 0, 742, 112); pnlOut.Controls.Add(a);
-        accAvatar = new AvatarView(); accAvatar.SetBounds(20, 20, 72, 72); a.Controls.Add(accAvatar);
-        accName = Lbl(a, "", Theme.Title, Theme.Text, 108, 22, 300, 36);
-        accPlanTag = Lbl(a, "FREE", Theme.Caps, Theme.Dim, 108, 66, 50, 20); accPlanTag.TextAlign = ContentAlignment.MiddleCenter; accPlanTag.BorderStyle = BorderStyle.FixedSingle;
-        accSub = Lbl(a, "", Theme.Small, Theme.Dim, 168, 67, 300, 20);
-        accPro = Btn(a, "See plans", true, 560, 16, 164, delegate { if (Edition.IsFree && License.Has("apply_tweaks")) OpenProDownload(); else if (License.IsPro) OpenManagePlan(); else OpenCheckout(); });
-        Btn(a, "Sign out", false, 560, 60, 164, delegate { DoSignOut(); });
-
-        // name
-        RoundPanel nc = Card(24, 128, 742, 92); pnlOut.Controls.Add(nc);
-        Lbl(nc, "YOUR NAME", Theme.Caps, Theme.Dim, 20, 14, 200, 16);
-        txtNick = Txt(nc, 20, 40, 320, false); txtNick.MaxLength = 24;
-        txtNick.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DoSaveNick(); } };
-        Btn(nc, "Save", false, 352, 37, 110, delegate { DoSaveNick(); });
-        Lbl(nc, "Shown on the Home screen. Only you see it.", Theme.Small, Theme.Dim, 476, 46, 250, 20);
-
-        // plan
-        RoundPanel pc = Card(24, 236, 742, 216); pnlOut.Controls.Add(pc);
-        Lbl(pc, "PLAN", Theme.Caps, Theme.Dim, 20, 14, 200, 16);
-        lblAcc = Lbl(pc, "", Theme.Body, Theme.Text, 20, 38, 330, 86);
-        accMember = Lbl(pc, "", Theme.Small, Theme.Warn, 20, 126, 330, 34);
-        accJoin = Btn(pc, "Join our Discord", true, 20, 164, 190, delegate { OpenInvite(); }); accJoin.Visible = false;
-        accUp = Btn(pc, "Upgrade to Premium", true, 20, 164, 190, delegate { OpenUpgrade(); }); accUp.Visible = false;  // Plus: same place as Join (never both)
-        Btn(pc, "Refresh", false, 220, 164, 130, delegate { Bg(delegate { return License.Sync(); }, delegate(string m) { if (m != null) SetStatus(m); RefreshAccountView(); RefreshToggles(); }); });
-        Panel vs = new Panel(); vs.SetBounds(370, 20, 1, 176); vs.BackColor = Theme.Border; pc.Controls.Add(vs);
-        Lbl(pc, "FREE APP", Theme.Caps, Theme.Dim, 392, 14, 150, 16);
-        Lbl(pc, FreeList, Theme.Small, Theme.Dim, 392, 38, 160, 110);
-        Lbl(pc, "PRO APP", Theme.Caps, Theme.Good, 566, 14, 150, 16);
-        Lbl(pc, ProList, Theme.Small, Theme.Text, 566, 38, 170, 110);
-
-        // devices
-        RoundPanel d = Card(24, 468, 742, 226); pnlOut.Controls.Add(d);
-        Lbl(d, "DEVICES", Theme.Caps, Theme.Dim, 20, 14, 200, 16);
-        lvDev = new ListView(); lvDev.SetBounds(12, 36, 718, 130); StyleList(lvDev, -1); d.Controls.Add(lvDev);
-        lvDev.Columns.Add("Device", 260); lvDev.Columns.Add("Activated", 150); lvDev.Columns.Add("Last seen", 150); lvDev.Columns.Add("This PC", 100);
-        Btn(d, "Deactivate selected", false, 12, 176, 200, delegate { DoDeactivate(); });
-        Btn(d, "Sign out other sessions", false, 222, 176, 230, delegate { DoRevokeOthers(); });
-
-        // promo code, creator code and delete
-        RoundPanel ec = Card(24, 710, 742, 166); pnlOut.Controls.Add(ec);
-        Lbl(ec, "PROMO CODE", Theme.Caps, Theme.Dim, 20, 14, 200, 16); txtPromo = Txt(ec, 20, 40, 220, false);
-        Btn(ec, "Redeem", false, 250, 37, 110, delegate { DoRedeem(); });
-        Panel cs = new Panel(); cs.SetBounds(380, 16, 1, 96); cs.BackColor = Theme.Border; ec.Controls.Add(cs);
-        Lbl(ec, "CREATOR CODE", Theme.Caps, Theme.Dim, 400, 14, 200, 16); txtCreator = Txt(ec, 400, 40, 196, false); txtCreator.MaxLength = 20;
-        txtCreator.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DoCreator(); } };
-        Btn(ec, "Save", false, 606, 37, 118, delegate { DoCreator(); });
-        accCreator = Lbl(ec, "", Theme.Small, Theme.Dim, 400, 76, 324, 36);
-        Btn(ec, "Delete my account", false, 20, 118, 184, delegate { DoDelete(); });
-        p.AutoScrollMinSize = new Size(0, 88 + 900);
-    }
-
-    void Say(string m) { accMsg.Text = m ?? ""; }
+void Say(string m) { accMsg.Text = m ?? ""; }
 
     string DisplayName() {
         string n = License.Nickname.Length > 0 ? License.Nickname : Settings.Get("nick", "");
@@ -317,7 +249,7 @@ void StartBackground() {
     void RefreshAccountView() {
         bool signedIn = Api.Access != null || Api.Refresh != null;
         pnlIn.Visible = !signedIn; pnlOut.Visible = signedIn; devNote.Visible = !License.Enforced;
-        Panel accPage = pnlIn.Parent as Panel; if (accPage != null) accPage.AutoScrollMinSize = new Size(0, signedIn ? 88 + 900 : 88 + 210);  // signed out: one card, nothing to scroll to
+        AccHeight(signedIn);
         UpdateEdition(); UpdateWelcome();
         if (!signedIn) return;
         FillAccount();
@@ -337,49 +269,9 @@ void StartBackground() {
         if (n.Length > 0) Settings.Set("greeted", "1");
     }
 
-    void FillAccount() {
-        Dictionary<string, object> me = lastMe != null && lastMe.Ok ? lastMe.Json : null;
-        string name = DisplayName();
-        accName.Text = name.Length > 0 ? name : "Player";
-        if (!txtNick.Focused) txtNick.Text = License.Nickname;
-        string dn = me != null ? Api.S(me, "discord_name") : License.DiscordName;
-        accSub.Text = dn.Length > 0 ? "Discord: " + dn : me != null && Api.S(me, "login") == "email" ? "Signed in with e-mail" : "";
-        accAvatar.Letter = accName.Text.Length > 0 ? accName.Text.Substring(0, 1).ToUpper() : "?";
-        string au = me != null ? Api.S(me, "avatar_url") : "";
-        if (au != accAvatarUrl) { accAvatarUrl = au; LoadAvatar(au); }
-        bool pro = License.IsPro;
-        accPro.Text = !pro ? "See plans" : (Edition.IsFree ? "Download Pro app" : "Manage plan"); accPro.Visible = !pro || Edition.IsFree || (me != null && Api.S(me, "manage_billing") == "True");
-        accPlanTag.Text = Edition.IsFree ? (pro ? "PRO" : "FREE") : License.TierName.ToUpperInvariant(); accPlanTag.ForeColor = pro ? Theme.Good : Theme.Dim;
-        accPlanTag.Width = TextRenderer.MeasureText(accPlanTag.Text, Theme.Caps).Width + 16; accSub.Left = accPlanTag.Right + 10;
-        StringBuilder sb = new StringBuilder();
-        sb.AppendLine("Plan: " + (me != null ? Api.S(me, "plan_name") : (pro ? License.TierName : "Free")));
-        if (pro) sb.AppendLine("Access until: " + License.Date(me != null ? Api.L(me, "access_until") : License.ProUntil));
-        if (me != null && Api.L(me, "next_billing") > 0) sb.AppendLine("Next billing: " + License.Date(Api.L(me, "next_billing")));
-        sb.AppendLine("Devices: " + (me != null ? Api.S(me, "devices_active") + " of " + Api.S(me, "device_limit") : "-"));
-        sb.AppendLine("Works offline until: " + License.Date(License.PermitExp));
-        lblAcc.Text = sb.ToString();
-        bool member = me != null ? Api.S(me, "discord_member") != "False" : License.Member;
-        accMember.Text = member || pro ? "" : "You are not in our Discord server: the free plan is for its members. Join, then press Refresh.";
-        accMember.Visible = accMember.Text.Length > 0; accJoin.Visible = accMember.Visible;
-        accUp.Visible = !Edition.IsFree && pro && !License.IsPremium && !accJoin.Visible;
-        string crc = me != null ? Api.S(me, "creator") : "", crn = me != null ? Api.S(me, "creator_name") : "";
-        if (!txtCreator.Focused) txtCreator.Text = crc;
-        accCreator.Text = crc.Length > 0 ? "You support " + (crn.Length > 0 ? crn : crc) + ": they get a share of what you pay for Pro. Clear the box and Save to stop." : "Got a code from a streamer or YouTuber? Put it here: they get a share of what you pay, your price stays the same.";
-        accCreator.ForeColor = crc.Length > 0 ? Theme.Good : Theme.Dim;
-        lvDev.Items.Clear();
-        object raw;
-        if (lastDev != null && lastDev.Ok && lastDev.Json.TryGetValue("devices", out raw) && raw is System.Collections.IEnumerable) {
-            foreach (object o in (System.Collections.IEnumerable)raw) {
-                Dictionary<string, object> d = o as Dictionary<string, object>; if (d == null) continue;
-                ListViewItem it = new ListViewItem(Api.S(d, "name")); it.SubItems.Add(License.Date(Api.L(d, "activated_at"))); it.SubItems.Add(License.Date(Api.L(d, "last_seen")));
-                it.SubItems.Add(Api.S(d, "current") == "True" ? "yes" : ""); it.Tag = Api.S(d, "id"); lvDev.Items.Add(it);
-            }
-        }
-    }
-
     // Discord avatars come only from Discord's own image server.
     void LoadAvatar(string url) {
-        if (!url.StartsWith("https://cdn.discordapp.com/avatars/")) { accAvatar.SetImage(null); return; }
+        if (!url.StartsWith("https://cdn.discordapp.com/avatars/")) { accAvatar.SetImage(null); navAccount.SetPic(null); return; }
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
             Image img = null;
             try {
@@ -389,7 +281,7 @@ void StartBackground() {
                     if (b.Length < 512 * 1024) using (MemoryStream ms = new MemoryStream(b)) img = new Bitmap(Image.FromStream(ms));
                 }
             } catch { img = null; }
-            try { BeginInvoke((MethodInvoker)delegate { if (url == accAvatarUrl) accAvatar.SetImage(img); }); } catch { }
+            try { BeginInvoke((MethodInvoker)delegate { if (url == accAvatarUrl) { accAvatar.SetImage(img); navAccount.SetPic(img == null ? null : new Bitmap(img)); } }); } catch { }
         });
     }
     static void ServicePointManagerTls() { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; }
@@ -411,7 +303,7 @@ void StartBackground() {
 
     void DoSignOut() {
         Bg(delegate { try { Api.Call("POST", "/api/logout", null, true); } catch { } Api.Access = null; Api.Refresh = null; Vault.Clear(); License.Reset(); return null; },
-           delegate(string msg) { lastMe = null; lastDev = null; accAvatarUrl = null; SetStatus("Signed out."); RefreshAccountView(); if (GateNeeded) ShowGate(); });
+           delegate(string msg) { lastMe = null; lastDev = null; accAvatarUrl = null; accAvatar.SetImage(null); navAccount.SetPic(null); SetStatus("Signed out."); RefreshAccountView(); if (GateNeeded) ShowGate(); });
     }
 
     // Buying and managing Pro happen in the browser (Creem). Signed in, the server gives a one-time link that opens the
@@ -433,10 +325,9 @@ void StartBackground() {
         });
     }
 
-    void DoDeactivate() {
-        if (lvDev.SelectedItems.Count == 0) { SetStatus("Select a device first."); return; }
-        string id = Convert.ToString(lvDev.SelectedItems[0].Tag);
-        Bg(delegate { ApiResult r = Api.Call("POST", "/api/devices/" + id + "/deactivate", new Dictionary<string, object>(), true); return r.Ok ? "Device deactivated." : Api.Explain(r); }, delegate(string msg) { SetStatus(msg); RefreshAccountView(); });
+    void DoDeactivate(string id, string name) {
+        if (Msg.Show(this, "Remove " + name + " from your account? It gets signed out and its place is free again. Its tweaks stay as they are.", "Remove a PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        Bg(delegate { ApiResult r = Api.Call("POST", "/api/devices/" + id + "/deactivate", new Dictionary<string, object>(), true); return r.Ok ? "The PC was removed." : Api.Explain(r); }, delegate(string msg) { SetStatus(msg); RefreshAccountView(); });
     }
 
     void DoRevokeOthers() {
@@ -470,6 +361,6 @@ void StartBackground() {
             ApiResult r = Api.Call("DELETE", "/api/account", Body("confirm", "DELETE"), true);
             if (!r.Ok) return Api.Explain(r);
             Api.Access = null; Api.Refresh = null; Vault.Clear(); License.Reset(); return "Account deleted.";
-        }, delegate(string msg) { SetStatus(msg); lastMe = null; lastDev = null; RefreshAccountView(); if (GateNeeded) ShowGate(); });
+        }, delegate(string msg) { SetStatus(msg); lastMe = null; lastDev = null; accAvatarUrl = null; accAvatar.SetImage(null); navAccount.SetPic(null); RefreshAccountView(); if (GateNeeded) ShowGate(); });
     }
 }
