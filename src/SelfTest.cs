@@ -66,7 +66,17 @@ static class SelfTest {
                 Check("diagnostics-only mode refuses changes", refused && !t.IsOn(), null);
             });
             Guard("switch-on cut short", delegate {
-                // 4.0 (Interrupted): the app closed in the middle of a switch-on. The steps Enable takes are done by hand and stop
+                // the bar "starts working after a restart" (RestartBar.cs)
+            {
+                Tweak rs = new Tweak("zz_restart", "x", "Restart test", "d", false, true).Dw("HKCU", TestKey, "Restart", 1), quick = new Tweak("zz_quick", "x", "Quick test", "d", false, false).Dw("HKCU", TestKey, "Quick", 1);
+                int before = RestartNote.Ids().Count; quick.Enable(); quick.Disable(); bool still = RestartNote.Ids().Count == before;
+                rs.Enable(); bool asked = RestartNote.Ids().Contains("zz_restart"); rs.Disable(); bool back = !RestartNote.Ids().Contains("zz_restart");
+                Check("restart bar: only for settings that need it, gone when they are put back", still && asked && back, null);
+                rs.Enable(); string rf = Path.Combine(Store.Dir, "restart.txt"); Dictionary<string, string> rd = Store.Load(rf); rd["_tick"] = long.MaxValue.ToString(); Store.Save(rf, rd);
+                bool after = RestartNote.Ids().Count == 0; rs.Disable(); bool offAsks = RestartNote.Ids().SequenceEqual(new[] { "zz_restart" }); Store.Save(rf, new Dictionary<string, string>());
+                Check("restart bar: gone after a restart, back when such a setting is switched off", after && offAsks && !RestartNote.Restarted(1000, 0, 700000, 699000) && RestartNote.Restarted(900000, 0, 40000, 60000), null);
+            }
+            // 4.0 (Interrupted): the app closed in the middle of a switch-on. The steps Enable takes are done by hand and stop
                 // before the setting is recorded as on, as after a crash; Finish() is what the next start runs.
                 try {
                     Reg.Set("HKCU", TestKey, "Cut2", 3, RegistryValueKind.DWord);
@@ -188,6 +198,7 @@ static class SelfTest {
                       && !repLive.Contains("\\") && !repLive.Contains("@") && !System.Text.RegularExpressions.Regex.IsMatch(repLive, @"\d+\.\d+\.\d+\.\d+"), repLive.Length + " characters, " + live.On + " on");
             });
             Guard("plan page", delegate { PlanTest.Run(Check); });
+            Guard("one app", delegate { PlanTest.OneApp(Check); });
             Guard("locked", delegate {
                 // 4.0: the Free library shows the paid settings locked, read from the public catalog (names only)
                 List<LockedCat> lc = new List<LockedCat>(); List<LockedItem> li = new List<LockedItem>(), lp = new List<LockedItem>();
@@ -202,7 +213,7 @@ static class SelfTest {
                       Locked.Items.Count > 100 && Locked.Cats.Count >= 5 && Locked.Items.All(i => i.Tier >= 1 && i.Title.Length > 0)
                       && !Locked.Items.Any(i => Catalog.Items.Any(t => t.Title == i.Title)), Locked.Items.Count + " items, " + Locked.Cats.Count + " categories");
                 Check("locked: free and locked settings together are every setting of the full app",
-                      Locked.Pages.Count == 30 - Edition.FreeTweaks.Length && !Locked.Pages.Any(i => Tweaks.All.Any(t => t.Title == i.Title)) && Tweaks.Live.Count + Catalog.Items.Count() + Locked.Items.Count + Locked.Pages.Count == 252,
+                      Locked.Pages.Count == 30 - Edition.FreeTweaks.Length && !Locked.Pages.Any(i => Tweaks.All.Any(t => t.Title == i.Title)) && Tweaks.Live.Count + Catalog.Items.Count() + Locked.Items.Count + Locked.Pages.Count == 260,
                       Tweaks.Live.Count + " + " + Catalog.Items.Count() + " free, " + Locked.Items.Count + " + " + Locked.Pages.Count + " locked");
             });
             Guard("every registry setting switches on and back", delegate {
@@ -255,6 +266,19 @@ static class SelfTest {
                 RegOp flags = new RegOp("HKCU", @"Control Panel\Accessibility\StickyKeys", "Flags", "506", RegistryValueKind.String);
                 Check("accessibility shortcuts preserve unrelated flags", Tweak.Desired(flags, "135").Equals("131") && Tweak.Desired(flags, "131").Equals("131"), null);
                 Check("every tweak id is unique", Tweaks.All.Select(t => t.Id).Distinct().Count() == Tweaks.All.Count, null);
+                {
+                    List<CoreInfo> hy = new List<CoreInfo>(); for (int i = 0; i < 8; i++) hy.Add(new CoreInfo { Mask = 3UL << (2 * i), Eff = 1 }); for (int i = 0; i < 16; i++) hy.Add(new CoreInfo { Mask = 1UL << (16 + i), Eff = 0 });
+                    CpuSplit sh = CpuSplit.Plan(hy, null);
+                    Check("cores: a hybrid CPU keeps the P-cores for the game, background apps go to the E-cores", sh.Kind == "hybrid" && sh.Game == 0xFFFFUL && sh.Background == 0xFFFF0000UL && sh.Text.Contains("8 P-cores and 16 E-cores"), sh.Text);
+                    List<CoreInfo> same = new List<CoreInfo>(); for (int i = 0; i < 16; i++) same.Add(new CoreInfo { Mask = 3UL << (2 * i), Eff = 0 });
+                    CpuSplit sx = CpuSplit.Plan(same, new List<L3Info> { new L3Info { Mask = 0xFFFF0000UL, Size = 32L << 20 }, new L3Info { Mask = 0xFFFFUL, Size = 96L << 20 } });
+                    Check("cores: on an X3D CPU the game keeps the 3D V-Cache die", sx.Kind == "x3d" && sx.Game == 0xFFFFUL && sx.Background == 0xFFFF0000UL, sx.Text);
+                    CpuSplit sc = CpuSplit.Plan(same, new List<L3Info> { new L3Info { Mask = 0xFFFF0000UL, Size = 32L << 20 }, new L3Info { Mask = 0xFFFFUL, Size = 32L << 20 } });
+                    CpuSplit su = CpuSplit.Plan(same.Take(6).ToList(), new List<L3Info> { new L3Info { Mask = 0xFFFUL, Size = 16L << 20 } });
+                    Check("cores: two equal dies keep the first; one kind of core moves nothing", sc.Kind == "ccd" && sc.Game == 0xFFFFUL && su.Kind == "uniform" && !su.Useful && !CpuSplit.Plan(null, null).Useful, su.Text);
+                    CpuSplit me = CpuSplit.Get();
+                    Check("cores: this PC's layout is read", me.Kind != "unknown" && (!me.Useful || (me.Game & me.Background) == 0), me.Kind + ": " + me.Text);
+                }
             });
             Guard("undo", delegate {
                 string f = Path.Combine(tmp, "atomic.txt"); Store.Save(f, new Dictionary<string, string> { { "a", "1" } }); Store.Save(f, new Dictionary<string, string> { { "a", "2" }, { "b", "x\ty" } });
@@ -392,8 +416,18 @@ static class SelfTest {
                 Check("review request: only after a week, two weeks at most, once",
                     !MainForm.ReviewDue("2026-03-14", "", "0", t) && MainForm.ReviewDue("2026-03-13", "", "0", t) && MainForm.ReviewDue("2026-01-01", "2026-03-07", "0", t)
                     && !MainForm.ReviewDue("2026-01-01", "2026-03-06", "0", t) && !MainForm.ReviewDue("2026-01-01", "", "1", t) && !MainForm.ReviewDue("", "", "0", t) && !MainForm.ReviewDue("yesterday", "", "0", t), "");
-                Check("review request: only for an account with Discord, never while a game runs",
-                    MainForm.ReviewFits("Player", false) && !MainForm.ReviewFits("Player", true) && !MainForm.ReviewFits("", false) && !MainForm.ReviewFits(null, false), "");
+                Check("review request: only when the server takes stars from this account, never while a game runs",
+                    MainForm.ReviewFits(true, false) && !MainForm.ReviewFits(true, true) && !MainForm.ReviewFits(false, false), "");
+                Dictionary<string, object> only = RateWindow.Pack5(5, "  ", "Kot", true), said = RateWindow.Pack5(2, " Bad. ", " Kot ", false);
+                Check("stars: without words no name and no permission is sent, words are never shared unasked",
+                    only.Count == 2 && (string)only["stars"] == "5" && (string)only["text"] == "" && (string)said["text"] == "Bad." && (string)said["name"] == "Kot" && (string)said["share"] == "" && (string)RateWindow.Pack5(2, "x", "", true)["share"] == "1", "");
+                using (RateWindow rw = new RateWindow("Kot", delegate(Dictionary<string, object> d) { return null; })) {
+                    bool shut = !rw.Go.Enabled && rw.Go.Text == "Send"; rw.Stars.Value = 9; bool five = rw.Stars.Value == 5 && rw.Go.Enabled; rw.Words.Text = "Good"; bool post = rw.Go.Text == "Post" && rw.Quiet.Enabled; rw.Words.Text = " ";
+                    Check("stars: the window has round corners, also after it grew", rw.Region != null && !rw.Region.IsVisible(1, 1) && !rw.Region.IsVisible(rw.Width - 2, rw.Height - 2) && rw.Region.IsVisible(rw.Width / 2, rw.Height - 2), "");
+                    Check("stars: nothing can be sent without them, and Post is only there with words", shut && five && post && rw.Go.Text == "Send" && rw.Height < 340, shut + " " + five + " " + post + " " + rw.Height);
+                }
+                ApiResult link = new ApiResult { Status = 400 }; link.Json["error"] = "no_links";
+                Check("stars: an answer of the server is told in plain words", RateWindow.Why(new ApiResult { Status = 200 }) == null && RateWindow.Why(link).StartsWith("Links") && RateWindow.Why(new ApiResult()).StartsWith("No connection"), "");
                 Check("review request: the first day is the oldest change, or today",
                     MainForm.FirstDay(new List<JournalEntry>(), t) == "2026-03-20"
                     && MainForm.FirstDay(new List<JournalEntry> { new JournalEntry { Time = "2026-02-02 10:00:00" }, new JournalEntry { Time = "2026-01-05 09:00:00" }, new JournalEntry { Time = "x" }, new JournalEntry() }, t) == "2026-01-05", "");
@@ -561,6 +595,15 @@ static class SelfTest {
                     && PcParts.Mts(34, 3000) == 3000 && PcParts.Mts(34, 2400) == 4800 && PcParts.Mts(26, 1600) == 3200 && PcParts.IsCard("NVIDIA GeForce RTX 4060") && PcParts.IsCard("AMD Radeon RX 6600") && PcParts.IsCard("Intel(R) Arc(TM) A750 Graphics")
                     && !PcParts.IsCard("Intel(R) UHD Graphics 770") && !PcParts.IsCard("AMD Radeon(TM) Graphics") && !PcParts.IsCard("Microsoft Basic Display Adapter") && !PcParts.IsCard("AMD Radeon 780M Graphics"), null);
                 Check("the menu shows every page exactly once", MainForm.MenuHasAllPages(), null);
+                {   // Resources: only known addresses over https, and every tool of Windows is really there
+                    string[] makers = { "www.nvidia.com", "www.amd.com", "www.intel.com", "www.wagnardsoft.com", "www.monitortests.com", "www.msi.com", "www.hwinfo.com", "www.cpuid.com", "www.resplendence.com", "crystalmark.info", "learn.microsoft.com" };
+                    ResItem[] all = ResPlaces.Shortcuts.Concat(ResPlaces.Downloads).Concat(ResPlaces.Guides).Concat(ResPlaces.Us).ToArray();
+                    Check("resources: downloads lead only to the makers' own pages", ResPlaces.Downloads.All(r => Uri.IsWellFormedUriString(r.Target, UriKind.Absolute) && r.Target.StartsWith("https://") && makers.Contains(new Uri(r.Target).Host)), null);
+                    Check("resources: guides lead to our website", ResPlaces.Guides.Length == 8 && ResPlaces.Guides.All(r => r.Target.StartsWith(ResPlaces.Site + "guides/") && r.Target.EndsWith(".html")), null);
+                    Check("resources: every tool of Windows exists", ResPlaces.Shortcuts.All(ResPlaces.Exists), string.Join(", ", ResPlaces.Shortcuts.Where(r => !ResPlaces.Exists(r)).Select(r => r.Id).ToArray()));
+                    Check("resources: tools start by their full path", ResPlaces.Shortcuts.Where(r => r.Target != "bios" && r.Target.IndexOf(':') < 0).All(r => System.IO.Path.IsPathRooted(ResPlaces.Start(r).FileName) && System.IO.File.Exists(ResPlaces.Start(r).FileName)), null);
+                    Check("resources: every entry has a name, a line and its own id", all.All(r => r.Title.Length > 0 && r.Title.Length <= 60 && r.Sub.EndsWith(".")) && all.Select(r => r.Id).Distinct().Count() == all.Length, null);
+                }
                 DateTime now = new DateTime(2026, 12, 10);
                 Check("PC check: missing and old graphics drivers",
                     PcCheck.DriverVerdict("Microsoft Basic Display Adapter", null, now).Level == Finding.Bad
@@ -576,6 +619,8 @@ static class SelfTest {
                     && !PcCheck.CableInMotherboard(false, "Intel(R) UHD Graphics 770", new[] { "Intel(R) UHD Graphics 770" }), null);
                 Check("PC check: disk space levels",
                     PcCheck.DiskVerdict("C:", 3, 500).Level == Finding.Bad && PcCheck.DiskVerdict("C:", 12, 500).Level == Finding.Warn && PcCheck.DiskVerdict("C:", 200, 500).Level == Finding.Ok, null);
+                BiosWatch.Test(Check);
+                DnsPick.Test(Check);
                 List<Finding> live = PcCheck.Run(null);
                 Check("PC check runs on this PC (read only) and finds the monitor and memory", live.Any(f => f.Id == "hz") && live.Any(f => f.Id == "ram"), string.Join(", ", live.Select(f => f.Id).ToArray()));
                 foreach (Finding f in live) log.AppendLine("      " + new[] { "ok  ", "tip ", "WARN", "BAD " }[f.Level] + " " + f.Title + ": " + f.Text);
@@ -699,6 +744,34 @@ static class SelfTest {
                 string fnK = TestKey + @"\Fn", fn1 = @"C:\Old\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe", fn2 = @"D:\New\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe", fn3 = @"D:\Other\Game.exe";
                 Reg.Set("HKCU", fnK, fn2, "~ RUNASADMIN", RegistryValueKind.String); foreach (string e in new[] { fn1, fn2, fn3 }) { Reg.Save("HKCU", fnK, e); Reg.Set("HKCU", fnK, e, "~ OURS", RegistryValueKind.String); }
                 Sys.FnBack(fnK); Check("Fortnite: undo finds every saved place, also after the game moved, and no other game", Reg.Read("HKCU", fnK, fn1) == null && Reg.Read("HKCU", fnK, fn2) == "~ RUNASADMIN" && Reg.Read("HKCU", fnK, fn3) == "~ OURS", Reg.Read("HKCU", fnK, fn2)); Reg.Restore("HKCU", fnK, fn3);
+            });
+            // 3.3.3: Game Mode's service pause, with fake services only (no real service is queried, stopped or started)
+            Guard("game mode services", delegate {
+                Func<string, int> oState = GmServices.State; Func<string, bool> oDis = GmServices.Disabled; Action<string> oStop = GmServices.Stop, oStart = GmServices.Start; bool oReal = GmServices.Real;
+                Dictionary<string, int> st = new Dictionary<string, int>(); HashSet<string> dis = new HashSet<string>(); List<string> calls = new List<string>();
+                try {
+                    GmServices.State = n => st.ContainsKey(n) ? st[n] : 0; GmServices.Disabled = n => dis.Contains(n);
+                    GmServices.Stop = n => { calls.Add("stop " + n); st[n] = 1; }; GmServices.Start = n => { calls.Add("start " + n); st[n] = 4; };
+                    // a test run with the real hooks does nothing at all
+                    GmServices.Real = true; st["WSearch"] = 4; List<string> none = GmServices.Pause();
+                    Check("game mode services: a test run never touches services", none.Count == 0 && calls.Count == 0 && !File.Exists(GmServices.FilePath), string.Join(",", calls.ToArray()));
+                    GmServices.Real = false;
+                    Check("game mode services: never Windows Update, Defender or downloads", GmServices.All.Length == 3 && !GmServices.All.Any(s => new[] { "wuauserv", "WinDefend", "BITS", "UsoSvc", "DoSvc", "mpssvc" }.Contains(s.Name)), null);
+                    // only running, not disabled ones stop; the list is saved
+                    st["WSearch"] = 4; st["SysMain"] = 1; st["DiagTrack"] = 4; dis.Add("DiagTrack");
+                    List<string> p = GmServices.Pause();
+                    Check("game mode services: only a running, enabled service is paused, and it is saved first", p.SequenceEqual(new[] { "WSearch" }) && calls.SequenceEqual(new[] { "stop WSearch" }) && GmServices.Saved().SequenceEqual(new[] { "WSearch" }), string.Join(",", calls.ToArray()));
+                    List<string> b = GmServices.Resume();
+                    Check("game mode services: after the game it starts again, and only that one", b.SequenceEqual(new[] { "WSearch" }) && calls.Last() == "start WSearch" && st["SysMain"] == 1 && !File.Exists(GmServices.FilePath), string.Join(",", calls.ToArray()));
+                    // switched off or already running meanwhile: left as it is
+                    calls.Clear(); GmServices.Pause(); dis.Add("WSearch"); b = GmServices.Resume();
+                    Check("game mode services: a service disabled during the game stays off", b.Count == 0 && !calls.Contains("start WSearch"), string.Join(",", calls.ToArray()));
+                    dis.Remove("WSearch"); st["WSearch"] = 4; calls.Clear(); GmServices.Pause(); st["WSearch"] = 4; b = GmServices.Resume();
+                    Check("game mode services: one Windows started again by itself is not started twice", b.Count == 0 && calls.SequenceEqual(new[] { "stop WSearch" }), string.Join(",", calls.ToArray()));
+                    // after a crash the saved list brings it back; names that are not ours are ignored
+                    st["WSearch"] = 1; File.WriteAllLines(GmServices.FilePath, new[] { "WSearch", "Spooler", "wuauserv" }); calls.Clear(); b = GmServices.Resume();
+                    Check("game mode services: after a crash only our services come back", b.SequenceEqual(new[] { "WSearch" }) && calls.SequenceEqual(new[] { "start WSearch" }), string.Join(",", calls.ToArray()));
+                } finally { GmServices.State = oState; GmServices.Disabled = oDis; GmServices.Stop = oStop; GmServices.Start = oStart; GmServices.Real = oReal; try { File.Delete(GmServices.FilePath); } catch { } }
             });
             // 3.5 (PowerPlan.cs): the Believer power plan on a made-up PC. Every way to Windows is replaced, so no real plan is touched.
             Guard("power plan", delegate {

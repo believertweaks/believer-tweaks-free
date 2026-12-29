@@ -221,6 +221,19 @@ static class Icons {
                 g.DrawArc(p, 4f, 4f, 16f, 16f, 0f, 300f);
                 g.DrawLines(p, new PointF[] { P(14.6f, 1.3f), P(16f, 5.1f), P(12.1f, 5.8f) });
                 break;
+            case "dns":  // two servers
+                using (GraphicsPath gp = G.RR(new Rectangle(3, 4, 18, 7), 2)) g.DrawPath(p, gp); using (GraphicsPath gp = G.RR(new Rectangle(3, 13, 18, 7), 2)) g.DrawPath(p, gp);
+                g.DrawLine(p, 7f, 7.5f, 7.1f, 7.5f); g.DrawLine(p, 7f, 16.5f, 7.1f, 16.5f); g.DrawLine(p, 12f, 7.5f, 17f, 7.5f); g.DrawLine(p, 12f, 16.5f, 17f, 16.5f);
+                break;
+            case "resources":  // a box
+                g.DrawPolygon(p, new PointF[] { P(12, 2.5f), P(20.5f, 7), P(20.5f, 17), P(12, 21.5f), P(3.5f, 17), P(3.5f, 7) }); g.DrawLines(p, new PointF[] { P(3.5f, 7), P(12, 11.5f), P(20.5f, 7) }); g.DrawLine(p, 12f, 11.5f, 12f, 21.5f);
+                break;
+            case "out":  // an arrow to the outside
+                g.DrawLine(p, 5f, 19f, 19f, 5f); g.DrawLines(p, new PointF[] { P(7.5f, 5), P(19, 5), P(19, 16.5f) });
+                break;
+            case "exit":  // a door and an arrow
+                g.DrawLines(p, new PointF[] { P(10, 3.5f), P(4, 3.5f), P(4, 20.5f), P(10, 20.5f) }); g.DrawLine(p, 9.5f, 12f, 20.5f, 12f); g.DrawLines(p, new PointF[] { P(16, 7.5f), P(20.5f, 12), P(16, 16.5f) });
+                break;
             default:
                 g.DrawEllipse(p, 4f, 4f, 16f, 16f);
                 break;
@@ -438,10 +451,17 @@ class IconChip : PillLabel {
         if (Glyph.Length > 0) { Draw(g, Glyph, x, y, ForeColor); x += 17; }
         if (Word.Length > 0) TextRenderer.DrawText(g, G.Say(Word), Theme.Caps, new Rectangle((int)x, 0, Width - (int)x, Height), ForeColor, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
-    static void Draw(Graphics g, string k, float x, float y, Color c) {
+    internal static void Draw(Graphics g, string k, float x, float y, Color c) {
         using (Pen p = new Pen(c, 1.5f)) using (SolidBrush b = new SolidBrush(c)) {
             p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
             if (k == "bars") { for (int i = 0; i < 3; i++) { float h = 4 + 4 * i; g.FillRectangle(b, x + 1 + i * 4.2f, y + 12 - h, 2.6f, h); } }
+            else if (k == "lock") {
+                g.DrawRectangle(p, x + 1f, y + 5.4f, 9.6f, 6.4f); g.DrawArc(p, x + 3f, y - 0.2f, 5.4f, 6f, 180, 165); g.DrawLine(p, x + 3f, y + 2.8f, x + 3f, y + 5.4f); g.DrawLine(p, x + 5.8f, y + 8f, x + 5.8f, y + 9.2f);
+            }
+            else if (k == "shield") {
+                g.DrawPolygon(p, new[] { new PointF(x + 6, y + 0.4f), new PointF(x + 11, y + 2.4f), new PointF(x + 10.4f, y + 7.4f), new PointF(x + 6, y + 11.6f), new PointF(x + 1.6f, y + 7.4f), new PointF(x + 1, y + 2.4f) });
+                g.DrawLines(p, new[] { new PointF(x + 3.9f, y + 5.9f), new PointF(x + 5.5f, y + 7.5f), new PointF(x + 8.3f, y + 4.4f) });
+            }
             else if (k == "warn") {
                 g.DrawPolygon(p, new PointF[] { new PointF(x + 6, y + 0.6f), new PointF(x + 11.8f, y + 11.2f), new PointF(x + 0.2f, y + 11.2f) });
                 g.DrawLine(p, x + 6, y + 4.6f, x + 6, y + 7.4f); g.FillEllipse(b, x + 5.2f, y + 8.7f, 1.6f, 1.6f);
@@ -676,7 +696,7 @@ class Banner : RoundPanel {
     public readonly Label Name1, Sub1;
     public Banner(string key, string title, string sub) {
         Plain = true; BackColor = Theme.Bg; SetBounds(24, 0, 742, 76);
-        Name1 = new Label(); Name1.UseMnemonic = false; Name1.AutoEllipsis = true; Name1.Text = title; Name1.Font = Theme.Page; Name1.ForeColor = Theme.Text; Name1.SetBounds(-8, 2, 748, 44); Controls.Add(Name1); Fluid.Set(Name1, "W");
+        Name1 = new Label(); Name1.UseMnemonic = false; Name1.AutoEllipsis = true; Name1.Text = title; Name1.Font = Theme.Page; Name1.ForeColor = Theme.Text; Name1.SetBounds(-7, 2, 747, 44); Controls.Add(Name1); Fluid.Set(Name1, "W");
         Sub1 = new Label(); Sub1.UseMnemonic = false; Sub1.AutoEllipsis = true; Sub1.Text = sub; Sub1.Font = Theme.Body; Sub1.ForeColor = Anim.Mix(Theme.Dim, Theme.Text, 0.25f); Sub1.SetBounds(-2, 46, 744, 20); Controls.Add(Sub1); Fluid.Set(Sub1, "W");
     }
     public void Room(int right) { Name1.Width = 748 - right; Sub1.Width = 744 - right; }

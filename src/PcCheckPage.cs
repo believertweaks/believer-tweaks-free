@@ -36,7 +36,7 @@ partial class MainForm {
 
     void ShowCheck(List<Finding> res) { Design(checkPage, delegate { ShowCheckNow(res); }); }
     void ShowCheckNow(List<Finding> res) {
-        checkLast = res;
+        checkLast = res; BiosTrayNote(res); BiosWatch.Keep(false);
         int bad = res.Count(f => f.Level == Finding.Bad), warn = res.Count(f => f.Level == Finding.Warn), tips = res.Count(f => f.Level == Finding.Info);
         pcProblems = bad + warn;
         checkRun.Enabled = true; checkRun.Text = "Check again";
@@ -48,7 +48,7 @@ partial class MainForm {
         checkRows.Clear();
         int y = 202 + checkPage.AutoScrollPosition.Y;
         foreach (Finding f in res) {
-            int tw = f.Action.Length > 0 ? 500 : 560, th = TextRenderer.MeasureText(f.Text, Theme.Small, new Size(tw, 400), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2, h = 38 + th + 14;
+            int tw = f.Action.Length > 0 ? 500 : 560, th = TextRenderer.MeasureText(f.Text, Theme.Small, new Size(tw, 400), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2, h = Math.Max(38 + th + 14, f.Other.Length > 0 ? 88 : 0);
             RoundPanel c = Card(40, y, 742, h);
             Color tint = f.Level == Finding.Bad ? Theme.Bad : (f.Level == Finding.Warn ? Theme.Warn : (f.Level == Finding.Info ? Theme.Ice : Theme.On));
             IconBox ib = new IconBox(CheckIcon(f.Id)); ib.Tint = tint; ib.Location = new Point(18, (h - ib.Height) / 2); c.Controls.Add(ib);
@@ -57,6 +57,7 @@ partial class MainForm {
             if (f.Action.Length > 0) {
                 Finding ff = f; bool primary = f.Action == "Fix" || f.Action.StartsWith("Set ");
                 Button b = Btn(c, f.Action, primary, 742 - 18 - 150, (h - 36) / 2, 150, delegate { CheckAction(ff); }); b.Height = 36;
+                if (f.Other.Length > 0) { b.Top -= 12; Label o = LinkLike(c, f.Other, 742 - 18 - 150, b.Bottom + 5, 150, delegate { BiosWatch.Keep(true); RunCheck(); }); o.TextAlign = ContentAlignment.MiddleCenter; o.BackColor = Color.Transparent; }
             }
             else {
                 PillLabel pl = new PillLabel(); pl.Text = f.Level == Finding.Ok ? "GOOD" : f.Level == Finding.Info ? "TIP" : "CHECK"; pl.Font = Theme.Caps; pl.ForeColor = tint; pl.Size = new Size(TextRenderer.MeasureText(pl.Text, Theme.Caps).Width + 18, 22);
@@ -71,7 +72,7 @@ partial class MainForm {
     }
 
     static string CheckIcon(string id) {
-        switch (id) { case "hz": case "cable": return "game"; case "driver": case "gpu": return "gpu"; case "plan": return "boost"; case "disk": case "fnhdd": return "disk"; case "ram": return "memory"; case "battery": return "battery"; default: return "info"; }
+        switch (id) { case "hz": case "cable": return "game"; case "driver": case "gpu": return "gpu"; case "plan": return "boost"; case "disk": case "fnhdd": return "disk"; case "ram": return "memory"; case "biosreset": case "biosnew": return "bios"; case "battery": return "battery"; default: return "info"; }
     }
     void UpdateCheckBadge() {
         if (checkLast != null) NavDot("check", checkLast.Any(f => f.Level == Finding.Bad) ? Theme.Bad : (pcProblems > 0 ? Theme.Warn : Theme.On));
@@ -89,6 +90,9 @@ partial class MainForm {
             case "gpu":
             case "plan": if (ApplyTweakById(f.Id == "gpu" ? "gpupref" : "power")) RunCheck(); return;
             case "disk": GoTo(Array.IndexOf(navKeys, "clean")); return;
+            case "biosnew": BiosWatch.Keep(true); RunCheck(); return;
+            case "biosreset":
+                bool[] lost = (bool[])f.Data; Info("Put the BIOS settings back", BiosWatch.HowTo(lost[0], lost[1])); return;
             case "ram":
                 Info("Turn on XMP / EXPO",
                     "XMP (Intel) or EXPO / DOCP (AMD) is a BIOS switch that runs your memory at the speed printed on its box.\r\n\r\n" +

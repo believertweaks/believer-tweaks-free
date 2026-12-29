@@ -4,10 +4,22 @@ using System.Collections.Generic;
 using System.IO;
 
 static class AppInfo {
-    public const string Version = "4.0.5";
+    public const string Version = "4.0.8";
     // What changed in this version, for the Settings page: short lines. The full history is below.
     // The installer's "What is new" shows the first 4, two lines each: keep them under ~105 characters.
     public static readonly string[] News = {
+        "New page DNS: ranks DNS servers by answer time. One click switches, another puts yours back.",
+        "Three new settings: Notepad and Paint without AI, and no maker's apps that install themselves.",
+        "New page Resources: Windows tools, driver and program downloads from the makers' own sites, and guides.",
+        "New Account page look: your picture in a ring, your plan and your PCs in clear cards.",
+        "Click your account in the menu for Settings, Rate the app, Discord and Sign out.",
+        "Game Mode is free: one round button gives Fortnite more CPU while it runs and undoes it afterwards.",
+        "One page Tweaks: every setting is a card with a switch that works at once. Search goes through all of them.",
+        "One app for every plan: paid settings stand below your own with their plan. Only my plan hides them.",
+        "A bar at the top counts the changes that start working after a restart, with a button for it.",
+        "PC Check notices when the BIOS was reset: memory speed or Resizable BAR that got lost.",
+        "Rate the app with stars. It asks once, after a week, and never during a game.",
+        "Upgrade opens the plans on our website. The button I paid: install it here is on the Account page now.",
         "New Account page: your plan, PCs, codes and sign-in in one place. A PC is removed only after you confirm.",
         "New sign-in screen: Create account or Sign in, then Discord or an e-mail and a password.",
         "The request for a review on Home has a No thanks now: one press and it never comes back.",
@@ -26,9 +38,11 @@ static class AppInfo {
         "Fixed: Clear the shader cache also finds the folders of AMD, Intel and newer NVIDIA drivers.",
         "New versions: a page in the menu and a notice after the PC starts. Settings turns the notice off.",
         "Benchmark also measures VALORANT and Counter-Strike 2, and shows an example of the Freeze Detective.",
-        "Get Pro shows Plus and Premium side by side, with prices and what each adds for the parts of this PC.",
     };
     public const string Changelog =
+        "4.0.8  A new page DNS in every plan: it asks seven public DNS servers and the one of your router the same six names, puts them in order of their answer time and switches to the one you choose. Put back my DNS returns the servers you had, and the change is on the Undo page too. A faster DNS server can open the launcher, stores and websites sooner. It does not change your ping in a match.\r\n" +
+        "4.0.7  Eight new settings. In every plan: Notepad and Paint without AI, and no apps that come with a mouse or keyboard by themselves. Plus: big Windows updates half a year later, Bluetooth off, and Windows services share processes again. Premium: no old IPv6 tunnels, and Wi-Fi that stays with one router (Intel cards). A new page Resources opens Windows tools, the makers' own download pages, guides and our Discord. The app downloads nothing from there by itself. The Account page has a new look, and a click on your account in the menu opens Settings, Rate the app, Discord and Sign out. Long names of settings are no longer cut.\r\n" +
+        "4.0.6  Game Mode is in the free app: the whole page works for Fortnite, in all three modes. Plus adds other games and Boost-Ups. All settings are on one page called Tweaks: cards with a switch that works at once, a search over everything, and risky ones in a section of their own. The menu is the same in every plan, and what a plan does not have is shown below your own settings with the plan it belongs to (Only my plan hides it). A bar at the top counts the changes that start working after a restart. PC Check remembers the BIOS version, the memory speed and Resizable BAR and says when they got lost, for example after a BIOS update. The BIOS page (Premium) has groups, a search and 18 more settings. It only gives advice and writes nothing to the BIOS. The app can be rated with stars: it asks once, a week after the first day. The full app is called Believer Tweaks, without Pro. Upgrade opens the plans on our website.\r\n" +
         "4.0.5  A new sign-in screen: pick Create account or Sign in, then Discord or an e-mail. The code to compare with the page in your browser is easier to read. The Account page is new: your plan, your PCs, the name, promo and creator codes, and a link to your account online. Removing a PC asks first.\r\n" +
         "4.0.4  The button is called Sign in now: the page in your browser takes Discord or an e-mail and a password. The request for a review on Home can be turned off for good with No thanks, and it stays away while a game runs. In the full app, the timer row of Game Mode no longer sends you to a retired setting: newer Windows gives each program its own timer.\r\n" +
         "4.0.3  Safer updates and installs. A new version is downloaded into a folder that only administrators can write to, so no other program can swap the file before it starts. When the app is installed outside Program Files, in a folder of its own, that folder now gets the same rules as Program Files. With other files in the same folder its rules stay as they are.\r\n" +

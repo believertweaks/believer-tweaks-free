@@ -43,9 +43,9 @@ static class Theme {
     public static Color Contrast(Color c) { return Lum(c) > 0.55f ? Color.FromArgb(6, 18, 13) : Color.White; }
     static void Colors(bool dark) {
         if (dark) {
-            Bg = Color.FromArgb(13, 14, 19); Side = Color.FromArgb(16, 17, 23); Card = Color.FromArgb(19, 21, 28); CardHi = Color.FromArgb(32, 35, 46); Border = Color.FromArgb(33, 36, 47);
-            Text = Color.FromArgb(242, 244, 248); Dim = Color.FromArgb(140, 147, 163); Sel = Color.FromArgb(29, 32, 42); Accent = Color.FromArgb(52, 230, 160); Accent2 = Color.FromArgb(178, 186, 202);
-            Good = Color.FromArgb(52, 230, 160); Warn = Color.FromArgb(246, 189, 84); Bad = Color.FromArgb(244, 98, 116); Ice = Color.FromArgb(116, 160, 255);
+            Bg = Color.FromArgb(12, 12, 18); Side = Color.FromArgb(14, 14, 21); Card = Color.FromArgb(16, 16, 24); CardHi = Color.FromArgb(31, 32, 43); Border = Color.FromArgb(25, 26, 36);
+            Text = Color.FromArgb(252, 252, 254); Dim = Color.FromArgb(134, 137, 150); Sel = Color.FromArgb(25, 26, 36); Accent = Color.FromArgb(52, 230, 160); Accent2 = Color.FromArgb(178, 186, 202);
+            Good = Color.FromArgb(52, 230, 160); Warn = Color.FromArgb(246, 189, 84); Bad = Color.FromArgb(244, 98, 116); Ice = Color.FromArgb(108, 126, 255);
         } else {
             Bg = Color.FromArgb(243, 245, 249); Side = Color.FromArgb(250, 251, 253); Card = Color.FromArgb(255, 255, 255); CardHi = Color.FromArgb(233, 237, 243); Border = Color.FromArgb(219, 225, 234);
             Text = Color.FromArgb(16, 22, 33); Dim = Color.FromArgb(94, 104, 122); Sel = Color.FromArgb(226, 232, 241); Accent = Color.FromArgb(16, 122, 80); Accent2 = Color.FromArgb(70, 82, 104);
@@ -143,7 +143,7 @@ class RoundPanel : Panel {
 
 class Toggle : Control {
     bool on; float pos; public event EventHandler Toggled; public event Action Changed;  // Toggled: the user clicked; Changed: also when the app sets it
-    void Slide() { float from = pos, target = on ? 1f : 0f; Anim.Run(this, "p", 180, delegate(float t) { pos = from + (target - from) * t; Invalidate(); }, null); }
+    void Slide() { float from = pos, target = on ? 1f : 0f; Anim.Run(this, "p", 240, delegate(float t) { pos = from + (target - from) * t; Invalidate(); }, null); }
     public Toggle() { Size = new Size(46, 24); Cursor = Cursors.Hand; SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true); }
     public bool On { get { return on; } set { if (on == value) return; on = value; if (IsHandleCreated && Visible) Slide(); else { pos = on ? 1f : 0f; Invalidate(); } if (Changed != null) Changed(); } }
     protected override void OnClick(EventArgs e) { on = !on; Slide(); if (Changed != null) Changed(); if (Toggled != null) Toggled(this, EventArgs.Empty); }
@@ -165,9 +165,12 @@ class Toggle : Control {
         // A pill at the right end of the control: grey when off, mint when on; the round knob slides across.
         Color track = Anim.Mix(Anim.Mix(Theme.CardHi, Theme.Text, 0.06f), Theme.On, pos), knob = Anim.Mix(Anim.Mix(Theme.Dim, Color.White, G.Dark ? 0.75f : 1f), Color.White, pos);
         if (!Enabled) { track = Anim.Mix(track, Theme.Card, 0.6f); knob = Anim.Mix(knob, Theme.Card, 0.65f); }
-        const int w = 38, h = 20; int x0 = Width - w - 1, y0 = (Height - h) / 2;
+        const int w = 40, h = 20; int x0 = Width - w - 1, y0 = (Height - h) / 2;
         using (GraphicsPath p = G.RR(new Rectangle(x0, y0, w, h), h / 2)) using (SolidBrush b = new SolidBrush(track)) g.FillPath(b, p);
-        using (SolidBrush b = new SolidBrush(knob)) g.FillEllipse(b, x0 + 3 + (w - h) * pos, y0 + 3f, h - 6, h - 6);
+        using (SolidBrush b = new SolidBrush(knob)) {  // the knob gets longer on its way across
+            float d = h - 4, more = 6f * (float)Math.Sin(Math.PI * pos), at = x0 + 2 + (w - h) * pos - more * pos;
+            using (GraphicsPath k = new GraphicsPath()) { k.AddArc(at, y0 + 2f, d, d, 90, 180); k.AddArc(at + more, y0 + 2f, d, d, 270, 180); k.CloseFigure(); g.FillPath(b, k); }
+        }
         if (Focused && ShowFocusCues) Keyb.Ring(g, new Rectangle(Width - w - 4, 0, w + 3, Height - 1), 11);
     }
 }
@@ -481,6 +484,7 @@ static class Sys {
     const string DxKey = @"Software\Microsoft\DirectX\UserGpuPreferences", DxVal = "DirectXUserGlobalSettings";
     public static int WinBuild() { int b; return int.TryParse(Reg.Read("HKLM", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber"), out b) ? b : 0; }
     public static string NeedWin11_24H2() { return WinBuild() < 26100 ? "Requires Windows 11 24H2 or newer" : null; }
+    public static string NeedNotHome() { return (Reg.Read("HKLM", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID") ?? "").StartsWith("Core") ? "Windows Home doesn't have this setting (Pro, Education and Enterprise do)" : null; }
     public static string NeedWin11() { return WinBuild() < 22000 ? "This setting is part of Windows 11; this PC runs an older Windows" : null; }
     public static string WithDxSetting(string cur, string name, string val) {
         List<string> parts = new List<string>();
@@ -764,7 +768,10 @@ class Tweak {
         if (state.Count > 0) Store.Save(Store.StateFile, state);
     }
     public void Enable() { Enable(Guid.NewGuid().ToString("N")); }
-    internal void Enable(string operation) {
+    static readonly object Turn = new object();  // one change at a time: a switch works in the background while another page may change something too
+    internal void Enable(string operation) { lock (Turn) { bool was = IsOn(); EnableNow(operation); if (Reboot && !was) RestartNote.Changed(Id, true); } }  // RestartBar.cs
+    internal void Disable(Action<RegOp, bool> restoreRegistry) { lock (Turn) { bool was = IsOn(); DisableNow(restoreRegistry); if (Reboot && was) RestartNote.Changed(Id, false); } }
+    void EnableNow(string operation) {
         if (RecoveryOnly) throw new InvalidOperationException("This setting is available only for recovery.");
         if (!MainForm.CanApply(this)) throw new InvalidOperationException("Your plan does not include this setting.");
         // A repair must not claim ownership of an earlier change.
@@ -811,7 +818,7 @@ class Tweak {
             Journal.Add(Id, key, cur, Reg.Read(r.Hive, r.Path, r.Name), "reverted");
         });
     }
-    internal void Disable(Action<RegOp, bool> restoreRegistry) {
+    void DisableNow(Action<RegOp, bool> restoreRegistry) {
         if (UndoError != null) throw new Exception(UndoError);
         string[] keys = null;
         if (RecoveryOnly) {
@@ -939,6 +946,7 @@ static class Tweaks {
     static IEnumerable<Tweak> More {
         get {
             foreach (Tweak t in Leftovers.Fixes) yield return t;
+            yield return DnsPick.Switch;  // the page DNS
         }
     }
     // Every switch of the app together: for reverting everything.
@@ -1179,19 +1187,8 @@ partial class MainForm : Form {
         f.HandleCreated += delegate { RoundCorners(f); };
         return f;
     }
-    void OnToggle(Tweak t, Toggle tg) {
-        try {
-            if (tg.On) {
-                if (!CanApply(t)) { tg.On = false; NeedPro("Applying tweaks"); return; }
-                if (t.Risk != null ? !ConfirmRisk(t) : !ConfirmUse(t)) { tg.On = false; SetStatus("Not changed: " + t.Title + "."); return; }
-                MakeRestore(); t.Enable(); SetStatus("Enabled: " + t.Title + (t.Reboot ? " (reboot required)" : ""));
-            }
-            else { t.Disable(); SetStatus("Reverted: " + t.Title + (t.Reboot ? " (reboot required)" : "")); }
-        } catch (Exception ex) { tg.On = !tg.On; SetStatus("Error: " + t.Title + " — " + ex.Message); }
-        RefreshToggles();
-    }
     void RefreshToggles() {
-        foreach (KeyValuePair<Tweak, Toggle> kv in pairs) kv.Value.On = kv.Key.IsOn();
+        foreach (KeyValuePair<Tweak, Toggle> kv in pairs) if (!flipping.Contains(kv.Key)) kv.Value.On = kv.Key.IsOn();  // one that is being switched keeps its place
         UpdateCount();
     }
     string ActiveProfileName() {
@@ -1204,11 +1201,12 @@ partial class MainForm : Form {
     void UpdateCount() {
         int on = Tweaks.All.Count(t => t.IsOn());
         if (lblCount != null) lblCount.Text = "Tweaks on: " + on + " of " + Tweaks.All.Count;
-        if (lblApplied != null) { lblApplied.Text = on + " of " + Tweaks.All.Count + " tweaks on"; freeBar.Set(on, Tweaks.All.Count); UpdatePresetCard(); }
+        UpdateHeroes();
         UpdateHomeStatus(); UpdateLibHead();
     }
 
     void RevertAll() {
+        if (profBusy) { SetStatus("Wait a moment: other changes are still running."); return; }
         if (Msg.Show(this, "Revert all changes made by this program?", "Believer Tweaks", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         int n = 0; List<string> errors = new List<string>();
         foreach (Tweak t in Tweaks.Everything) {

@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 class Finding {
     public const int Ok = 0, Info = 1, Warn = 2, Bad = 3;
-    public string Id = "", Title = "", Text = "", Action = "";  // Action: button text ("" = none)
+    public string Id = "", Title = "", Text = "", Action = "", Other = "";  // Action: button text ("" = none), Other: a quiet link under the button
     public int Level; public object Data;
     public Finding(string id, int level, string title, string text) { Id = id; Level = level; Title = title; Text = text; }
 }
@@ -271,7 +271,10 @@ static class PcCheck {
             }
         } catch { }
 
-        r.Add(Ram(laptop));
+        // settings of the BIOS that were lost since the last look (BiosWatch.cs); it names the memory itself then
+        Finding bios = null; try { bios = BiosWatch.Look(); } catch { }
+        if (bios != null) r.Add(bios);
+        if (bios == null || bios.Id != "biosreset" || !((bool[])bios.Data)[0]) r.Add(Ram(laptop));
         // problems first, then tips, then what is fine
         return r.Select((f, i) => new { f, i }).OrderByDescending(x => x.f.Level).ThenBy(x => x.i).Select(x => x.f).ToList();
     }

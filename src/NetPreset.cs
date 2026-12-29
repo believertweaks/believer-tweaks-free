@@ -43,7 +43,7 @@ partial class MainForm {
         Label head = Lbl(c, "Network preset", Theme.Head, Theme.Text, 60, 15, 300, 24); Fluid.Set(head, "L"); netNow = Lbl(c, "", Theme.Small, Theme.Dim, 61, 40, 270, 18); netNow.AutoEllipsis = true; Fluid.Set(netNow, "W");
         netSeg = new SegBar(new[] { "Off" }.Concat(NetPreset.All.Select(n => n.Title)).ToArray()); netSeg.AccessibleName = "Network preset"; netSeg.Location = new Point(742 - 18 - netSeg.Width, 20); netSeg.Picked += NetPick; netNow.Width = netSeg.Left - 61 - 12; head.Width = netNow.Width; c.Controls.Add(netSeg); Fluid.Set(netSeg, "R");
         netWhat = Lbl(c, "", Theme.Small, Theme.Dim, 61, 70, 742 - 61 - 18, 34); Fluid.Set(netWhat, "W");
-        Chip more = new Chip("Low delay and Streaming", Theme.Ice, true); more.Location = new Point(742 - 18 - more.Width, 68); more.AccessibleName = "Low delay and Streaming are in Plus"; more.Click += delegate { OpenUnlock("Plus"); }; c.Controls.Add(more); more.BringToFront(); Fluid.Set(more, "R");
+        Chip more = new Chip("Low delay and Streaming", Theme.Ice, true); more.Location = new Point(742 - 18 - more.Width, 68); more.AccessibleName = "Low delay and Streaming are in Plus"; more.Click += delegate { OpenPlans("Low delay and Streaming", 1); }; c.Controls.Add(more); more.BringToFront(); Fluid.Set(more, "R");
         netWhat.Width = more.Left - 61 - 12;
         return y + high;
     }

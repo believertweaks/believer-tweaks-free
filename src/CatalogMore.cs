@@ -86,11 +86,21 @@ static partial class Catalog {
     }
 
     // ---------------------------------------------------------------- privacy, part two
+    const string PAINT = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint";
     static void AddMorePrivacy() {
         Add("pv_recall", "privacy", Free, true, "Turn off Recall", "Windows can't save pictures of your screen for its AI search (Copilot+ PCs).").Tagged("PRIVACY")
             .Dw("HKLM", @"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1).Needs(Sys.NeedWin11_24H2).Skip("You use Recall to find things you have seen.");
         Add("pv_click", "privacy", Free, true, "Turn off Click to Do", "Windows stops analyzing what is on your screen to offer AI actions.").Tagged("PRIVACY")
             .Dw("HKLM", @"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableClickToDo", 1).Needs(Sys.NeedWin11_24H2).Skip("You use Click to Do.");
+        // learn.microsoft.com: "Manage Notepad" (the value is read by Notepad.exe) and "Policy CSP - WindowsAI" (WindowsCopilot.admx, read by PaintUI.dll)
+        Add("pv_notepad", "privacy", Free, true, "Notepad: no AI", "Notepad goes back to a plain text editor: its AI writing buttons are gone.").Tagged("PRIVACY")
+            .Dw("HKLM", @"SOFTWARE\Policies\WindowsNotepad", "DisableAIFeatures", 1).Needs(Sys.NeedWin11).Skip("You let Notepad write or shorten texts for you.");
+        Add("pv_paint", "privacy", Free, true, "Paint: no AI", "Paint loses its AI buttons Cocreator, Image Creator and Generative fill.").Tagged("PRIVACY")
+            .Dw("HKLM", PAINT, "DisableCocreator", 1).Dw("HKLM", PAINT, "DisableImageCreator", 1).Dw("HKLM", PAINT, "DisableGenerativeFill", 1).Needs(Sys.NeedWin11).Skip("You make pictures with AI in Paint.");
+        // DeviceSetup.admx, read by newdev.dll
+        Add("pv_devapps", "ui", Free, true, "No apps that come with a mouse or keyboard", "Windows stops downloading the maker's app by itself when you plug something in. The driver still installs.").Tagged("LESS BACKGROUND")
+            .Dw("HKLM", @"SOFTWARE\Policies\Microsoft\Windows\Device Metadata", "PreventDeviceMetadataFromNetwork", 1).Skip("You want the app of a new device to appear by itself.")
+            .Does("The Windows policy Prevent device metadata retrieval from the Internet. An app that is part of a driver can still arrive, and apps you already have stay.");
     }
 
     static bool HasKey(string hive, string path) {

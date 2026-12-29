@@ -44,4 +44,6 @@ class PlayGame {
         return r;
     }
 
+    // Riot's games run behind Vanguard, which guards their process. Game Mode leaves that process alone and only moves the programs around it.
+    public static bool HandsOff(string proc) { string n = (proc ?? "").ToLowerInvariant(); return n == Valorant.Id || n == "league of legends"; }
 }

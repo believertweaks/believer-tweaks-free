@@ -104,6 +104,11 @@ partial class MainForm {
             found.Add(new KeyValuePair<int, SearchHit>(score * 2 + (h.T == null ? 0 : 1), h));
         }
         List<SearchHit> r = found.OrderBy(k => k.Key).Select(k => k.Value).Take(max).ToList();
+        int tweaks = found.Count(k => k.Value.T != null);
+        if (tweaks > 1) {  // all of them as cards on the page Tweaks
+            string all = q.Trim(); if (r.Count == max) r.RemoveAt(max - 1);
+            r.Add(new SearchHit { Title = "All tweaks with \u201C" + all + "\u201D", Where = "Tweaks", Icon = "library", Go = delegate { GoTo(Array.IndexOf(navKeys, "library")); libSearch.Text = all; } });
+        }
         foreach (SearchHit h in r) if (h.T != null) h.State = h.T.IsOn() ? "On" : "Off";
         return r;
     }
@@ -113,16 +118,19 @@ partial class MainForm {
         if (searchPool != null && searchLib == libScanned) return searchPool;
         List<SearchHit> r = new List<SearchHit>(); searchLib = libScanned;
         for (int i = 0; i < navKeys.Length; i++) { int ix = i; r.Add(new SearchHit { Title = navNames[i], Where = "Page", Icon = navKeys[i], Words = navKeys[i], Go = delegate { GoTo(ix); } }); }
+        if (!TopPlan) r.Add(new SearchHit { Title = "Upgrade", Where = "Website", Icon = "pro", Words = "plus premium plans price buy", Go = delegate { OpenPlans(null, 0); } });
         foreach (SearchHit t in ToolHits()) r.Add(t);
+        foreach (SearchHit t in ResHits()) r.Add(t);
         foreach (Tweak t in Tweaks.Everything) {
-            if (t.Hidden || t.Id.StartsWith("irq_")) continue;  // those two belong to the interrupt map
+            if (t.Hidden || t.Id.StartsWith("irq_") || t.Id == "dnspick") continue;  // they belong to the interrupt map and the page DNS
             if (t.Cat != null && libScanned && !libAvail.Contains(t.Id)) continue;  // cannot change on this PC
-            string where = t.Cat != null ? "Tweak Library, " + Catalog.Cat(t.Cat).Title : TweakPage(t.Id);
+            string where = t.Cat != null ? "Tweaks, " + Catalog.Cat(t.Cat).Title : TweakPage(t.Id);
             r.Add(new SearchHit { Title = t.Title, Where = where, Words = t.Desc ?? "", Icon = TweakIcon(t), Tint = TweakTint(t), T = t });
         }
         return searchPool = r;
     }
     string TweakPage(string id) {
+        foreach (TabDef d in TabDefs) if (Array.IndexOf(d.Ids, id) >= 0) return d.Title;
         return "Tweaks";
     }
 
@@ -136,6 +144,7 @@ partial class MainForm {
         r.Add(new SearchHit { Title = "Revert everything", Where = "Action", Icon = "backups", Words = "undo reset restore all changes", Go = delegate { RevertAll(); } });
         foreach (FixItem x in fixes) { FixItem f = x; r.Add(new SearchHit { Title = f.Title, Where = "Fix", Icon = f.Icon, Words = f.Sub + " repair broken", Go = delegate { GoTo(Array.IndexOf(navKeys, "fixes")); ScrollTo(fixCard); } }); }
         r.Add(ToolHit("Leftovers of other tweak tools", "fixes", "check", "bcdedit hpet useplatformclock testsigning page file disabled services optimizer", delegate { return loCard; }));
+        r.Add(ToolHit("Fastest DNS server", "dns", "dns", "cloudflare google quad9 1.1.1.1 8.8.8.8 resolver name lookup internet", delegate { return null; }));
         r.Add(ToolHit("Start with Windows", "settings", "settings", "autostart tray minimize sign in close", delegate { return null; }));
         return r;
     }

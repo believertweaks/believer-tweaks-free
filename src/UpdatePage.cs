@@ -42,7 +42,7 @@ partial class MainForm {
     bool upThere, upRun, upOffered; int upPct; string upErr = "";
 
     // A page that is not in the menu right now.
-    bool NavHidden(string key) { return key == "update" && !upThere; }
+    bool NavHidden(string key) { return key == "update" ? !upThere : key != "library" && InHub(key); }  // the pages of Hub.cs share one entry
 
     void BuildUpdate() {
         Panel p = NewPage("Update", "New versions of Believer Tweaks.");

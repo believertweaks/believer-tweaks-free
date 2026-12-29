@@ -17,7 +17,7 @@ using System.Windows.Forms;
 static class UpdWatch {
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     public static string TaskName { get { return Edition.Name + " update notice"; } }  // the uninstaller knows this name too
-    public static string TaskXml(string exe, string user) { return SignInTask.Xml(exe, "--news", user, Edition.Name + ": tells you when a new version is out, then ends. Turn it off in the app (Settings).", "PT1M", "PT1H", 7); }
+    public static string TaskXml(string exe, string user) { return SignInTask.Xml(exe, "--news", user, Edition.Shown + ": tells you when a new version is out, then ends. Turn it off in the app (Settings).", "PT1M", "PT1H", 7); }
 
     public static bool On { get { string s = Settings.Get("upd_note", ""); return s == "1" || s.Length == 0 && (Settings.Get("autostart_exe", "").Length > 0 || Safe(Application.ExecutablePath)); } }  // who starts the app with Windows has such a task already
     // Returns null on success, otherwise the reason.

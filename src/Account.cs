@@ -119,7 +119,7 @@ static class Api {
             case "invalid_token": return "The code is wrong or expired. Request a new one.";
             case "invalid_code": return "This promo code is not valid.";
             case "already_used": return "You have already used this code.";
-            case "not_on_sale": return "Pro is not on sale yet. Watch our Discord server for the launch.";
+            case "not_on_sale": return "Plus and Premium are not on sale right now. Watch our Discord server for the launch.";
             case "no_subscription": return "This account has no subscription. If you paid with another account, sign in with that one.";
             default: return "Server error (" + r.Error + "). Try again later.";
         }
@@ -167,7 +167,7 @@ static class License {
     public const string PublicKeyXml = ServerConfig.PublicKeyXml;
 
     public static string Plan = "free", Email = "", Status = "", Nickname = "", DiscordName = "";
-    public static bool Member = true;
+    public static bool Member = true, RateOpen;  // RateOpen: the server takes stars from this account now
     public static List<string> Features = new List<string>();
     public static long ProUntil, PermitExp, PermitIat;
     static readonly string[] Free = { "diagnostics", "proof_lab_basic", "revert" };
@@ -230,7 +230,7 @@ static class License {
 
     static string PermitFile { get { return Path.Combine(Store.Dir, "permit.json"); } }
 
-    public static void Reset() { Nickname = ""; DiscordName = ""; Member = true; Settings.Set("nick", ""); Plan = "free"; Features = new List<string>(); ProUntil = 0; PermitExp = 0; PermitIat = 0; Status = ""; try { File.Delete(PermitFile); } catch { } }
+    public static void Reset() { Nickname = ""; DiscordName = ""; Member = true; RateOpen = false; Settings.Set("nick", ""); Plan = "free"; Features = new List<string>(); ProUntil = 0; PermitExp = 0; PermitIat = 0; Status = ""; try { File.Delete(PermitFile); } catch { } }
 
     // Applies a permit received from the server (or read from disk). Returns false if the signature or device does not match.
     public static bool Apply(string payloadB64, string sigB64, string deviceId, string xml) {
@@ -262,7 +262,7 @@ static class License {
         if (me.Status == 0) return Api.Explain(me);
         if (!me.Ok) return null; // not signed in
         Email = Api.S(me.Json, "email"); Status = Api.S(me.Json, "subscription_status");
-        Nickname = Api.S(me.Json, "nickname"); DiscordName = Api.S(me.Json, "discord_name"); Member = Api.S(me.Json, "discord_member") != "False";
+        Nickname = Api.S(me.Json, "nickname"); DiscordName = Api.S(me.Json, "discord_name"); Member = Api.S(me.Json, "discord_member") != "False"; RateOpen = Api.S(me.Json, "rate_open") == "True";
         Settings.Set("nick", Nickname);
         ApiResult pr = Api.Call("POST", "/api/permit", new Dictionary<string, object>(), true);
         if (!pr.Ok) return Api.Explain(pr);

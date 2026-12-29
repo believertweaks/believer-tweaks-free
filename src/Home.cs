@@ -27,12 +27,18 @@ partial class MainForm {
         HomeQuick(p, 2, "help", "Open Discord", Theme.Accent, null); UpdateHelpCard();
         BuildHomeMonitor(p); BuildHomeGame(p);
 
-        HomeCaption(p, "OPTIMIZATIONS", HomeList - 25, Edition.IsFree ? "tweaks" : "fps", "All tweaks");
-        HomeTileAdd(p, "tweaks", "tweaks", "Tweaks", 0, delegate { return new int[] { Tweaks.Live.Count(t => t.IsOn()), Tweaks.Live.Count }; },
-            delegate(bool on) { if (on) OptimizeNow(); else RevertAll(); });
-        HomeLibTile(p, 1);
-        string[] lockedK = { "gpu", "input", "net", "system" }, lockedN = { "GPU", "Input Lag", "Network", "System" };
-        for (int i = 0; i < lockedK.Length; i++) HomeTileAdd(p, lockedK[i], lockedK[i], lockedN[i], i + 2, null, null);
+        HomeCaption(p, "OPTIMIZATIONS", HomeList - 25, "library", "All tweaks");
+        // Home is built before the tweak pages, so the tiles look their page up when they are used.
+        int tx = 0;
+        foreach (TabDef d in TabDefs) {
+            string k = d.Key;
+            List<Tweak> list = d.Ids.Select(id => Tweaks.Get(id)).Where(t => t != null && !t.Hidden && t.Risk == null).ToList();
+            if (list.Count == 0) { HomeTileAdd(p, k, d.Icon, d.Title, tx++, null, null); continue; }  // nothing of it in the own plan: the tile opens the page
+            HomeTileAdd(p, k, d.Icon, d.Title, tx++,
+                delegate { TabState s = tabStates.FirstOrDefault(x => x.Def.Key == k); List<Tweak> l = s != null ? s.List : list; return new int[] { l.Count(t => t.IsOn()), l.Count }; },
+                delegate(bool on) { TabState s = tabStates.FirstOrDefault(x => x.Def.Key == k); if (s == null) return; if (on) ApplyTab(s); else UndoTab(s); });
+        }
+        HomeLibTile(p, tx);
 
         int cb = AddChecklist(p, HomeList + 2 * TileH + 12 + 16);  // the next-step coach, Checklist.cs: full or slim, so what follows moves with it
 
@@ -43,7 +49,7 @@ partial class MainForm {
         RoundPanel rb = homeResB = HomeResult(p, 24, cb + 42, "bench", "Your FPS", bc, hbVal, out hbSub, out hbNote);
         RoundPanel rl = homeResL = HomeResult(p, 24 + 365 + 12, cb + 42, "latency", "Your latency", lc, hlVal, out hlSub, out hlNote);
         HomeClick(rb, "bench");
-        HomeClick(rl, Edition.IsFree ? "pro" : "latency");
+        HomeClick(rl, "latency");
         AddAimCard(p, cb + 42 + 152 + 12);
         HomeTail(cb);
         RefreshHomeResults();
@@ -96,14 +102,17 @@ partial class MainForm {
         hmName.Text = t == null ? i == 0 ? "Processor" : i == 1 ? "Graphics" : "Memory" : t[0]; hmFact.Text = now + (now.Length > 0 && fact.Length > 0 ? ", " : "") + fact;
     }
     void HomeLiveTick() {
-        bool live = hmChart != null && pages[0].Visible && Visible && WindowState != FormWindowState.Minimized && !OverlayUp;
-        homeLive = live; if (!live) return;
+        bool seen = Visible && WindowState != FormWindowState.Minimized && !OverlayUp, live = hmChart != null && pages[0].Visible && seen, gm = false;
+        gm = gmPage != null && gmPage.Visible && seen;
+        homeLive = live || gm; if (!homeLive) return;
         if (!liveStarted) { liveStarted = true; StartLiveThreads(); }
+        if (gm) GmLive();
+        if (!live) return;
         MEMSTAT m = new MEMSTAT(); m.dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(MEMSTAT));
         hmChart.Push(cpuVal, gpuVal, GlobalMemoryStatusEx(ref m) ? m.dwMemoryLoad : -1f); HomeMonitorText();
     }
 
-    // ---- Game Mode: the game it sees, the mode, on and off. The Free app shows what it does.
+    // ---- Game Mode: the game it sees, the mode, on and off.
     PillLabel hgState; Label hgGame, hgMode; Button hgSwitch;
     void BuildHomeGame(Panel p) {
         const int w = TileW + 1; RoundPanel c = Card(TileX(2), MonY, w, MonH); p.Controls.Add(c);
@@ -111,9 +120,9 @@ partial class MainForm {
         Lbl(c, "Game Mode", Theme.Head, Theme.Text, 46, 18, 110, 22);
         hgState = new PillLabel(); hgState.Font = Theme.Caps; hgState.ForeColor = Theme.Dim; hgState.Text = "Off"; hgState.SetBounds(w - 14 - 62, 17, 62, 24); c.Controls.Add(hgState); Fluid.Set(hgState, "R");
         Panel line = new Panel(); line.BackColor = Theme.Border; line.SetBounds(14, 58, w - 28, 1); c.Controls.Add(line); Fluid.Set(line, "W");
-        hgGame = HomeGameBox(c, 72, w, Edition.IsFree ? "What it does" : "Game"); hgMode = HomeGameBox(c, 138, w, Edition.IsFree ? "When" : "Mode");
-        hgGame.Text = "More CPU for your game"; hgMode.Text = "Only while you play"; hgState.Text = "PRO";
-        hgSwitch = Btn(c, "Get Pro", true, 14, MonH - 14 - 40, w - 28, delegate { GoTo(Array.IndexOf(navKeys, "pro")); }); Fluid.Set(hgSwitch, "W");
+        hgGame = HomeGameBox(c, 72, w, "Game"); hgMode = HomeGameBox(c, 138, w, "Mode");
+        hgSwitch = Btn(c, "Turn on", true, 14, MonH - 14 - 40, 102, delegate { GmSwitch(!gmToggle.On); }); Fluid.Set(hgSwitch, "P");
+        Button o = Btn(c, "Options", false, 124, MonH - 14 - 40, 102, delegate { GoTo(Array.IndexOf(navKeys, "gamemode")); }); Fluid.Set(o, "P"); o.Height = 40;
         hgSwitch.Height = 40;
     }
     Label HomeGameBox(Panel p, int y, int w, string cap) {
@@ -121,11 +130,16 @@ partial class MainForm {
         Fluid.Set(Lbl(b, cap, Theme.Small, Theme.Dim, 10, 8, w - 50, 18), "W"); Label v = Lbl(b, "", Theme.Bold, Theme.Text, 10, 27, w - 50, 20); v.AutoEllipsis = true; Fluid.Set(v, "W"); return v;
     }
     void UpdateHomeGame() {
+        if (hgState == null || gmToggle == null) return;
+        bool on = gmToggle.On; Color c = on ? Theme.Good : Theme.Dim; int i = Array.IndexOf(navKeys, "gamemode"); if (i < navs.Count) navs[i].Lit = on ? Theme.Good : Color.Empty;
+        hgState.Text = !on ? "Off" : gmActive ? "Active" : "Ready"; hgState.ForeColor = c; hgState.Tint = on ? c : Color.Empty;
+        hgGame.Text = gameWasRunning ? gmGameName : "No game is open"; hgMode.Text = GmModeName[GmMode];
+        AButton b = (AButton)hgSwitch; b.Text = on ? "Turn off" : "Turn on"; b.SetBase(on ? Theme.CardHi : Theme.Accent, Theme.Hover(!on));
     }
 
     // The library has no single switch: its tile opens the page.
     void HomeLibTile(Panel p, int n) {
-        RoundPanel c = HomeTileCard(p, n, "library", Tints.Page("library"), "Tweak Library", Theme.Text);
+        RoundPanel c = HomeTileCard(p, n, "library", Tints.Page("library"), Edition.IsFree ? "More tweaks" : "All tweaks", Theme.Text);
         Lbl(c, Catalog.Items.Count() + " more settings", Theme.Small, Theme.Dim, 52, 38, TileW - 52 - 34, 18);
         Label ar = Lbl(c, "\u203A", Theme.Head, Theme.Dim, TileW - 34, (TileH - 24) / 2, 20, 24); ar.TextAlign = ContentAlignment.MiddleCenter; Fluid.Set(ar, "R");
         HomeClick(c, "library");
@@ -154,10 +168,9 @@ partial class MainForm {
     void HomeTileAdd(Panel p, string key, string icon, string title, int n, Func<int[]> count, Action<bool> sw) {
         bool locked = count == null && sw == null; HomeTile t = new HomeTile(); t.Key = key; t.Count = count;
         RoundPanel c = t.Card = HomeTileCard(p, n, icon, locked ? Theme.Dim : HomeTint(key), title, locked ? Theme.Dim : Theme.Text); t.Icon = c.Controls.OfType<IconBox>().First();
-        t.Sub = Lbl(c, locked ? "In Pro" : "", Theme.Small, Theme.Dim, 52, 38, TileW - 52 - 64, 18); Fluid.Set(t.Sub, "W");
+        t.Sub = Lbl(c, locked ? "In Plus" : "", Theme.Small, Theme.Dim, 52, 38, TileW - 52 - 64, 18); Fluid.Set(t.Sub, "W");
         if (locked) {
-            PillLabel pl = new PillLabel(); pl.Text = "PRO"; pl.Font = Theme.Caps; pl.ForeColor = Theme.Dim; pl.SetBounds(TileW - 14 - 44, (TileH - 22) / 2, 44, 22); c.Controls.Add(pl);
-            HomeClick(c, "pro");
+            HomeClick(c, key);
         } else {
             t.Sw = new Toggle(); t.Sw.AccessibleName = title; t.Sw.Location = new Point(TileW - 14 - 46, (TileH - 24) / 2); c.Controls.Add(t.Sw);
             Toggle tg = t.Sw;
@@ -215,7 +228,7 @@ partial class MainForm {
                 hbNote.ForeColor = d >= 1 ? Theme.Good : d <= -1 ? Theme.Warn : Theme.Dim;
             } else { hbNote.Text = "Your starting point. Benchmark again after tweaking."; hbNote.ForeColor = Theme.Dim; }
         }
-        hlSub.Text = "Latency Test is in Pro"; hlNote.Text = "Get Pro  ›"; hlNote.ForeColor = Theme.Accent2;
+        hlSub.Text = "Latency Test is in Plus"; hlNote.Text = "See what it measures  ›"; hlNote.ForeColor = Theme.Accent2;
     }
 
     // Status line under the greeting.

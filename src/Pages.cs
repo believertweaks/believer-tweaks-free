@@ -26,12 +26,14 @@ static class Prompt {
 }
 
 partial class MainForm {
-    static readonly string[] PageKeys = { "home", "check", "tweaks", "library", "bench", "clean", "startup", "fixes", "backups", "pro", "account", "settings", "update" };
-    string[] navNames = { "Home", "PC Check", "Tweaks", "Tweak Library", "Benchmark", "Cleanup", "Startup", "Fixes", "Undo", "Get Pro", "Account", "Settings", "Update" };
-    // The menu: the name of a group, then its pages.
-    static readonly string[][] sideMenu = { new[] { "General", "update", "home", "check", "fixes", "backups", "settings" }, new[] { "Tools", "bench", "pro" }, new[] { "Optimizations", "tweaks", "library", "clean", "startup" } };
+    // The same pages in the same menu for everybody: what the own plan does not have is there too, with the button of the plan on it (LockCard.cs,
+    // ClosedPages.cs). The button "Upgrade" at the top opens the plans on the website (PlanPage.cs).
+    static readonly string[] PageKeys = { "home", "check", "library", "fps", "gpu", "input", "net", "system", "bios", "games", "gamemode", "bench", "lab", "latency", "clean", "startup", "fixes", "backups", "account", "settings", "update", "resources", "dns" };
+    string[] navNames = { "Home", "PC Check", "Tweaks", "FPS Boost", "GPU", "Input Lag", "Network", "System", "BIOS", "Games", "Game Mode", "Benchmark", "Smart Lab", "Latency Test", "Cleanup", "Startup", "Fixes", "Undo", "Account", "Settings", "Update", "Resources", "DNS" };
+    static readonly string[][] sideMenu = { new[] { "General", "update", "home", "check", "fixes", "resources", "backups", "settings" }, new[] { "Tools", "gamemode", "games", "bench", "lab", "latency", "dns" },
+        new[] { "Optimizations", "library", "fps", "gpu", "input", "net", "system", "bios", "clean", "startup" } };
     string[] navKeys = PageKeys;
-    Label lblHomeTitle, lblCount, lblEdition, accMsg, devNote;
+    AButton upBtn; Label lblHomeTitle, lblCount, lblEdition, accMsg, devNote;
     bool profBusy;
     Panel[] barBack = new Panel[4], barFill = new Panel[4]; Label[] barVal = new Label[4];
     long lastBytes = -1; DateTime lastT; Hw hw = new Hw(); int tick; bool started;
@@ -39,10 +41,12 @@ partial class MainForm {
 
     public MainForm() {
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ClientSize = StartSize(); MinimumSize = new Size(WinW, MinH);  // a laptop with 1080 lines at 150% has 672 of them for a window
-        BackColor = Theme.Bg; DoubleBuffered = true; Text = Edition.Name;
+        BackColor = Theme.Bg; DoubleBuffered = true; Text = Edition.Shown;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         BuildChrome(); BuildHome(); BuildCheck();
-        BuildFreeTweaks(); BuildLibrary(); BuildBench(); BuildClean(); BuildStartup(); BuildFixes(); BuildBackups(); BuildProPage(); BuildAccount(); BuildSettings(); BuildUpdate();
+        BuildLibrary(); BuildTweakTabs();
+        BuildClosed("bios"); BuildClosed("games"); BuildGameMode(); BuildBench(); BuildClosed("lab"); BuildClosed("latency");  // ClosedPages.cs
+        BuildClean(); BuildStartup(); BuildFixes(); BuildBackups(); BuildAccount(); BuildSettings(); BuildUpdate(); BuildResources(); BuildDns();
         foreach (Panel pg in pages) foreach (Control ctl in pg.Controls) ctl.Left += 16;  // pages are written from x = 24, Fluid counts from 40
         BuildGate(); Polish(this); Relayout(); GoTo(0); UpdateCount(); UpdateEdition();
 
@@ -81,16 +85,16 @@ partial class MainForm {
         Lbl(side, "v" + AppInfo.Version, Theme.Small, Theme.Dim, 60, 33, 46, 18).MouseDown += Drag;
         Panel top = new Panel(); top.SetBounds(SideW, 0, WinW - SideW, TopH); top.BackColor = Theme.Bg; top.MouseDown += Drag; Controls.Add(top); topPanel = top;
         pageHost = new Panel(); pageHost.SetBounds(SideW, TopH, WinW - SideW, WinH - TopH - 28); pageHost.BackColor = Theme.Bg; Controls.Add(pageHost);
-        slim = new SlimBar(); pageHost.Controls.Add(slim);
+        slim = new SlimBar(); pageHost.Controls.Add(slim); BuildRestartBar();
         // The buttons are made in page order (navs[i] opens pages[i]); LaySidebar puts them under their groups (sideMenu).
         for (int i = 0; i < names.Length; i++) {
             NavBtn b = new NavBtn(navKeys[i], names[i]); int idx = i;
-            b.Click += delegate { GoTo(idx); }; navs.Add(b); side.Controls.Add(b);
+            b.Click += delegate { if (idx == Array.IndexOf(PageKeys, "account")) AccCardClick(); else GoTo(idx); }; navs.Add(b); side.Controls.Add(b);
             if (navKeys[i] == "account") { b.Profile = true; b.SetBounds(12, WinH - 64, SideW - 25, 52); navAccount = b; }
-            if (navKeys[i] == "pro") b.Lit = Theme.Accent;
             if (NavHidden(navKeys[i])) b.Visible = false;  // UpdatePage.cs
         }
         BuildSearch(); BuildDiscordNav(top);
+        upBtn = (AButton)Btn(top, "Upgrade", true, WinW - SideW - 116 - 48 - 8 - 122, 11, 122, delegate { OpenPlans(null, 0); }); upBtn.Height = 34; upBtn.Glyph = "pro"; upBtn.AccessibleName = "Upgrade: see the plans";
         UpdateSideProfile();
         lblEdition = new PillLabel(); lblEdition.Text = "FREE"; lblEdition.Font = Theme.Caps; lblEdition.ForeColor = Theme.Dim; lblEdition.SetBounds(108, 33, 46, 18); side.Controls.Add(lblEdition);
         lblUpdate = new PillLabel(); lblUpdate.Font = Theme.Caps; lblUpdate.ForeColor = Theme.Good; lblUpdate.SetBounds(40, 18, 130, 20); top.Controls.Add(lblUpdate);
@@ -130,24 +134,27 @@ partial class MainForm {
     }
 
     void GoTo(int i) {
-        bool changed = false;
+        bool changed = false; int was = pages.FindIndex(x => x.Visible);
+        bool same = was >= 0 && InHub(navKeys[was]) && InHub(navKeys[i]);  // from section to section the top stays still
+        int menu = InHub(navKeys[i]) ? Array.IndexOf(navKeys, "library") : i;
         for (int k = 0; k < pages.Count; k++) {
             if (k == i && !pages[k].Visible) changed = true;
             if (k == i && ((PageView)pages[k]).Dirty) Reflow((PageView)pages[k]);
-            pages[k].Visible = (k == i); navs[k].SetSel(k == i);
+            pages[k].Visible = (k == i); navs[k].SetSel(k == menu);
         }
         string key = navKeys[i];
         if (changed && status != null) status.Text = "Ready.";
         if (changed) slim.Attach((PageView)pages[i]);
-        if (changed && started) { Panel pg = pages[i]; pg.Top = 14; Anim.Run(pg, "slide", 190, delegate(float t) { pg.Top = (int)(14 * (1f - t)); }, null); }
+        if (changed && started && !same) { Panel pg = pages[i]; pg.Top = 14; Anim.Run(pg, "slide", 190, delegate(float t) { pg.Top = (int)(14 * (1f - t)); }, null); }
         if (key == "clean" && !cleanScanned) ScanClean();
         if (key == "check" && checkLast == null) RunCheck();
         if (key == "startup") LoadStartup();
         if (key == "backups") LoadBackups();
         if (key == "fixes") FixesOpen();
+        if (key == "resources") ResShow(resTab);
+        if (key == "dns") DnsOpen();
         if (key == "account") RefreshAccountView();
-        if (key == "library") LibOpen();
-        if (key == "pro") PlanOpen();  // PlanPage.cs
+        if (InHub(key)) LibOpen();
         if (key == "home" && changed) { RefreshChecklist(); RefreshHomeResults(); }
     }
 
@@ -183,22 +190,18 @@ partial class MainForm {
     void NeedPro(string what) {
         bool signedIn = Api.Refresh != null || Api.Access != null;
         if (!signedIn) { GoTo(Array.IndexOf(navKeys, "account")); SetStatus(what + ": sign in first. Reverting changes always works."); return; }
-        GoTo(Array.IndexOf(navKeys, "pro")); SetStatus(what + " is in Believer Tweaks Pro. Reverting changes is always free.");
+        OpenPlans(what, 1);
     }
 
-    // Plus -> Premium: asks first, then opens the Premium plans in the browser. A running Plus subscription is moved up there
-    // after one more confirmation on the page; nothing is charged from the app.
-    void NeedPremium(string what) {
-        if (Msg.Show(this, what + " is in Believer Tweaks Premium.\r\n\r\nOpen the Premium plans in the browser? If you pay for Plus now, you only pay the difference for the rest of this period.", "Believer Tweaks", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) OpenUpgrade();
-        else SetStatus(what + " is in Believer Tweaks Premium. Reverting changes is always free.");
-    }
-    void OpenUpgrade() { OpenBillingPage("upgrade", "The Premium plans opened in the browser. After paying, press Refresh on the Account page."); }
+    // Something of Premium was asked for with Plus: the plans on the website. A running Plus subscription is moved up there after one more
+    // confirmation; nothing is charged from the app.
+    void NeedPremium(string what) { OpenPlans(what, 2); }
 
     void UpdateEdition() {
         if (lblEdition == null) return;
-        lblEdition.Text = !License.Enforced ? "DEV" : Edition.Badge;
+        lblEdition.Text = !License.Enforced ? "DEV" : Edition.Badge; lblEdition.Width = Math.Max(46, TextRenderer.MeasureText(lblEdition.Text, lblEdition.Font).Width + 12);
         lblEdition.ForeColor = !Edition.IsFree && License.Enforced ? Theme.Good : Theme.Dim;
-        UpdateSideProfile();
+        UpdateSideProfile(); if (upBtn != null) upBtn.Visible = !TopPlan; ShowMine();
     }
 
 void StartBackground() {
@@ -207,7 +210,6 @@ void StartBackground() {
             try { BeginInvoke((MethodInvoker)delegate { hw = h; }); } catch { }
             PcParts parts = PcParts.Read(h);
             try { BeginInvoke((MethodInvoker)delegate { pcParts = parts; HomeMonitorText(); }); } catch { }
-            try { BeginInvoke((MethodInvoker)delegate { if (navKeys[Math.Max(0, pages.FindIndex(x => x.Visible))] == "pro") PlanOpen(); }); } catch { }  // the page was open before the parts were known
         });
         if (License.Enforced) {
             License.LoadCached(); UpdateEdition();
@@ -234,7 +236,7 @@ void StartBackground() {
 
     void UpdateMetrics() {
         tick++; HomeLiveTick();
-        if (reviewOn && tick % 5 == 0 && GameOpen()) UpdateHelpCard();
+        RateTick();  // Community.cs
         if (tick % 60 == 0) License.Touch();
         if (License.Enforced && Api.Refresh != null && tick % 3600 == 3599) Bg(delegate { return License.Sync(); }, delegate(string msg) { UpdateEdition(); });
     }
@@ -248,6 +250,7 @@ void Say(string m) { accMsg.Text = m ?? ""; }
 
     void RefreshAccountView() {
         bool signedIn = Api.Access != null || Api.Refresh != null;
+        if (!signedIn && accEditing) AccEdit(false);
         pnlIn.Visible = !signedIn; pnlOut.Visible = signedIn; devNote.Visible = !License.Enforced;
         AccHeight(signedIn);
         UpdateEdition(); UpdateWelcome();
@@ -298,7 +301,7 @@ void Say(string m) { accMsg.Text = m ?? ""; }
         string n = txtNick.Text.Trim();
         if (n.Length < 2) { SetStatus("Use at least 2 characters for your name."); return; }
         Bg(delegate { ApiResult r = Api.Call("POST", "/api/me/nickname", Body("nickname", n), true); if (!r.Ok) return Api.Explain(r); License.Nickname = Api.S(r.Json, "nickname"); Settings.Set("nick", License.Nickname); return null; },
-           delegate(string m) { if (m != null) { SetStatus(m); return; } SetStatus("Saved: your name is " + License.Nickname + "."); FillAccount(); UpdateWelcome(); });
+           delegate(string m) { if (m != null) { SetStatus(m); return; } SetStatus("Saved: your name is " + License.Nickname + "."); AccEdit(false); FillAccount(); UpdateWelcome(); });
     }
 
     void DoSignOut() {

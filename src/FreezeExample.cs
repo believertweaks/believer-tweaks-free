@@ -33,7 +33,7 @@ partial class MainForm {
         IconBox ib = new IconBox("lock"); ib.Tint = Theme.Ice; ib.BackColor = Color.Transparent; ib.SetBounds(20, 18, 36, 36); c.Controls.Add(ib);
         Lbl(c, "Freeze Detective, an example", Theme.Head, Theme.Text, 69, 14, 430, 24);
         Lbl(c, "Made-up freezes, not your PC. With Premium, Benchmark also looks for the cause of every freeze and says what to do about it.", Theme.Small, Theme.Dim, 70, 40, 450, 34);
-        Button un = Btn(c, "Unlock with Premium", true, 742 - 20 - 180, 18, 180, delegate { OpenUnlock("Premium"); }); Fluid.Set(un, "R");
+        Button un = Btn(c, "Unlock with Premium", true, 742 - 20 - 180, 18, 180, delegate { OpenPlans("Freeze Detective", 2); }); Fluid.Set(un, "R");
         ExampleStrip s = new ExampleStrip(); s.SetBounds(20, 82, 702, 64); Fluid.Set(s, "W"); c.Controls.Add(s);
         string[] head = { "OneDrive took the processor", "The game waited for the drive", "Windows network driver held the game up" },
             what = { "The game was ready to go on but had to wait for OneDrive", "It needed data from the hard disk and stood still until it came", "Windows gave the processor to this driver in the middle of a frame" },

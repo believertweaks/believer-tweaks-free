@@ -135,8 +135,8 @@ partial class MainForm {
         LaySidebar(h);
         topPanel.Width = w - SideW; int tw = topPanel.Width;
         btnClose.Left = tw - 44; btnMax.Left = tw - 80; btnMin.Left = tw - 116;
-        if (navDiscord != null) navDiscord.Left = tw - 116 - 8 - 40;
-        pageHost.SetBounds(SideW, TopH, w - SideW, h - TopH - 28);
+        if (navDiscord != null) navDiscord.Left = tw - 116 - 8 - 40; if (upBtn != null) upBtn.Left = tw - 116 - 48 - 10 - upBtn.Width;
+        int bar = LayRestart(w); pageHost.SetBounds(SideW, TopH + bar, w - SideW, h - TopH - 28 - bar);
         if (laidOut != pageHost.Size || !started) {
             laidOut = pageHost.Size; int hidden = SystemInformation.VerticalScrollBarWidth;  // Windows' own bar sits past the edge, SlimBar replaces it
             foreach (Panel pg in pages) { pg.SetBounds(0, 0, pageHost.Width + hidden, pageHost.Height); ((PageView)pg).Dirty = true; }
@@ -159,6 +159,7 @@ partial class MainForm {
 
     // Sidebar: the groups from the top, the account card at the bottom. The rows get closer in a low window, so every page stays in sight.
     void LaySidebar(int h) {
+        AccMenuHide();
         sidePanel.Height = h; sideCaps.Clear(); bool low = h < 690; int top = low ? 54 : 64, cap = low ? 19 : 26, tab = 0, y = top, n = sideMenu.Sum(m => m.Skip(1).Count(k => !NavHidden(k))), step = Math.Max(19, Math.Min(35, (h - top - (low ? 68 : 76) - sideMenu.Length * cap) / n));
         foreach (string[] m in sideMenu) {
             sideCaps.Add(new KeyValuePair<string, int>(m[0], y + (low ? 4 : 8))); y += cap;

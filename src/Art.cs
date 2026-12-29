@@ -44,7 +44,7 @@ static class Art {
         GraphicsState st = g.Save(); g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TranslateTransform(area.X, area.Y); g.ScaleTransform(area.Width / 260f, area.Height / 80f);
         switch (key) {
-            case "gpu": Gpu(g, c); break; case "input": Mouse(g, c); break; case "net": Net(g, c); break; case "system": Chip(g, c); break;
+            case "gpu": Gpu(g, c); break; case "input": Mouse(g, c); break; case "net": case "dns": Net(g, c); break; case "system": Chip(g, c); break;
             case "library": Switches(g, c); break; case "check": Check(g, c); break; case "backups": Backups(g, c); break; case "games": Games(g, c); break;
             case "gamemode": Pad(g, c); break; case "bench": Bench(g, c); break; case "latency": Latency(g, c); break; case "clean": Clean(g, c); break;
             case "lab": Halves(g, c); break;

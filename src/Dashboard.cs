@@ -64,19 +64,24 @@ partial class MainForm {
         Func<Profile> pick = delegate { return cb.SelectedIndex == 1 ? Profiles.Performance(hw) : (cb.SelectedIndex == 2 ? Profiles.Safe(hw) : Profiles.Balanced(hw)); };
         Action fill = delegate {
             lv.Items.Clear(); int n = 0, pro = 0, skip = 0;
-            foreach (string id in pick().Ids) {
-                Tweak t = Tweaks.All.FirstOrDefault(x => x.Id == id);
-                if (t == null || t.IsOn()) continue;
+            List<Tweak> all = pick().Ids.Select(id => Tweaks.All.FirstOrDefault(x => x.Id == id)).Where(t => t != null).ToList();
+            bool lib = cb.SelectedIndex != 2; if (lib && libScanned) all.AddRange(LibIn("best").Where(t => libAvail.Contains(t.Id)));  // the recommended settings of the library, without built-in apps
+            foreach (Tweak t in all) {
+                if (t.IsOn()) continue;
                 if (t.WhyNot() != null) { skip++; continue; }
                 if (!CanApply(t)) { pro++; continue; }
                 ListViewItem it = new ListViewItem(t.Title + (t.Exp ? "   [experimental]" : InUse.Of(t) != null ? "   [this PC uses it]" : "")); it.Tag = t; it.UseItemStyleForSubItems = false;
                 it.SubItems.Add(""); it.Checked = !t.Exp && InUse.Of(t) == null; lv.Items.Add(it); n++;
             }
             if (n == 0) { ListViewItem none = new ListViewItem("Everything in this profile is already on."); none.SubItems.Add(""); lv.Items.Add(none); }
-            info.Text = n + " change(s) can be applied." + (pro > 0 ? " " + pro + " more with Pro." : "") + (skip > 0 ? " " + skip + " not needed on this PC." : ""); pb.Value = 0;
+            info.Text = n + " change(s) can be applied." + (pro > 0 ? " " + pro + " more with Plus or Premium." : "") + (skip > 0 ? " " + skip + " not needed on this PC." : "") + (lib && !libScanned ? " Still checking more settings..." : ""); pb.Value = 0;
         };
         cb.SelectedIndexChanged += delegate { if (!running) fill(); };
         fill();
+        if (!libScanned) {  // the library is read in the background: its settings join the list as soon as they are known
+            LibOpen(); Timer wait = new Timer(); wait.Interval = 200; wait.Tick += delegate { if (!libScanned && !f.IsDisposed) return; wait.Stop(); wait.Dispose(); if (!running && !f.IsDisposed) fill(); }; wait.Start();
+            f.FormClosed += delegate { wait.Stop(); };
+        }
         Button run = null, close = null;
         run = Btn(f, "Optimize", true, 330, 440, 100, delegate {
             List<ListViewItem> items = new List<ListViewItem>();

@@ -8,14 +8,15 @@ using System.Windows.Forms;
 
 static class Edition {
     public static readonly bool IsFree = true;
-    public const string Name = "Believer Tweaks Free", Badge = "FREE", Id = "free";
-    // The only tweaks in the Free app. Everything else (and Game Mode) is Pro.
+    public const string Name = "Believer Tweaks Free", Shown = Name, Badge = "FREE", Id = "free";
+    // Name is the name of the tasks in Windows since 3.1 and stays; people see Shown.
+    // The only tweaks in the Free app. Everything else is Plus or Premium; Game Mode for Fortnite is in every edition.
     public static readonly string[] FreeTweaks = { "mouse", "keys", "power", "gamemode", "dvr", "bgapps", "fso", "gpupref", "winopt", "hags", "delivery", "wifi" };  // 3.5: the last two for the network preset
 }
 
 partial class MainForm {
     static string TweakIcon(Tweak t) {
-        if (t.Cat != null) { CatDef cd = Catalog.Cat(t.Cat); return CatIcon(t, cd != null ? cd.Icon : "system"); }
+        if (t.Cat != null) { CatDef cd = Catalog.Cat(t.Cat); return CatIcon(t.Title, cd != null ? cd.Icon : "system"); }
         switch (t.Id) { case "power": return "boost"; case "dvr": return "diag"; case "dns": case "delivery": return "analyzer"; case "visual": return "profiles"; case "gpupref": return "system"; case "gamemode": return "fortnite"; case "vbs": case "mitig": return "check"; case "hyperv": return "system"; case "idle": return "boost"; case "winopt": return "game"; case "hags": return "system"; case "throttle": return "boost";
             case "park": return "profiles"; case "msi": return "diag"; case "memcomp": return "memory"; case "faststart": return "startup"; case "nvpower": case "nvlatency": case "nvshader": case "nvrefresh": return "gpu"; case "ifeo": return "fortnite"; case "fso": return "game"; }
         switch (t.Group) { case "input": return "input"; case "net": return "net"; case "fn": return "fortnite"; default: return "system"; }
@@ -36,8 +37,8 @@ partial class MainForm {
         { "explorer", "folder" }, { "file", "folder" }, { "folder", "folder" }, { "disk", "disk" }, { "drive", "disk" }, { "onedrive", "disk" }, { "xbox", "gamemode" }, { "game", "gamemode" }, { "camera", "eye" }, { "account", "account" },
         { "usb", "boost" }, { "wi-fi", "net" }, { "taskbar", "dock" }, { "start", "profiles" }, { "menu", "profiles" }, { "apps", "profiles" }
     };
-    static string CatIcon(Tweak t, string group) {
-        string s = " " + t.Title.ToLowerInvariant(); for (int i = 0; i < WordIcons.GetLength(0); i++) if (s.Contains(WordIcons[i, 0])) return WordIcons[i, 1];
+    static string CatIcon(string title, string group) {
+        string s = " " + title.ToLowerInvariant(); for (int i = 0; i < WordIcons.GetLength(0); i++) if (s.Contains(WordIcons[i, 0])) return WordIcons[i, 1];
         return group;
     }}
 

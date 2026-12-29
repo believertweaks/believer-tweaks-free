@@ -61,7 +61,7 @@ static class AutoStart {
     public static string TaskName { get { return Edition.Name; } }  // the uninstaller removes the task with this name
     const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static readonly string RunValue = Edition.IsFree ? "BelieverTweaksFree" : "BelieverTweaksPro";  // used before 3.1; the installers know it too
-    public static string TaskXml(string exe, string user) { return SignInTask.Xml(exe, "--tray", user, Edition.Name + ": starts in the tray when you sign in. Turn it off in the app (Settings).", "PT20S", "PT0S", 5); }
+    public static string TaskXml(string exe, string user) { return SignInTask.Xml(exe, "--tray", user, Edition.Shown + ": starts in the tray when you sign in. Turn it off in the app (Settings).", "PT20S", "PT0S", 5); }
     public static bool On { get { return SignInTask.Exists(TaskName); } }
     public static string Set(bool on) {
         string err = SignInTask.Set(TaskName, on ? TaskXml(Application.ExecutablePath, SignInTask.User) : null);
@@ -131,6 +131,7 @@ partial class MainForm {
 
     // What stops working when the app is closed (null: nothing).
     string NeedsApp() {
+        if (Settings.Get("gm_on", "0") == "1") return "Game Mode";
         return null;
     }
 
@@ -176,6 +177,7 @@ partial class MainForm {
         ContextMenuStrip m = new ContextMenuStrip(); m.Renderer = new TrayRenderer(); m.Font = Theme.Body; m.BackColor = Theme.CardHi; m.ForeColor = Theme.Text; m.ShowImageMargin = true;
         ToolStripItem open = m.Items.Add("Open Believer Tweaks", null, delegate { FromTray(); }); open.Font = Theme.Bold;
         m.Items.Add(new ToolStripSeparator());
+        trayGm = new ToolStripMenuItem("Game Mode", null, delegate { GmSwitch(!gmToggle.On); }); m.Items.Add(trayGm);
         m.Items.Add("Optimize now", null, delegate { FromTray(); OptimizeNow(); });
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Quit", null, delegate { Quit(); });
@@ -188,6 +190,10 @@ partial class MainForm {
     // The tip and a green dot on the icon while Game Mode works.
     void TrayShow() {
         if (tray == null) return;
+        if (trayGm != null) trayGm.Checked = gmToggle.On;
+        if (gmActive && trayLive == null) trayLive = WithDot(trayPlain);
+        tray.Icon = gmActive && trayLive != null ? trayLive : trayPlain;
+        tray.Text = gmActive ? "Believer Tweaks: Game Mode is working" : gmToggle.On ? "Believer Tweaks: Game Mode is ready" : "Believer Tweaks";
     }
     static Icon WithDot(Icon from) {
         try {

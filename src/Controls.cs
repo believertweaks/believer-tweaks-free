@@ -354,6 +354,7 @@ class AvatarView : Control {
     public AvatarView() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false); TabStop = false; }
     public string Letter { get { return letter; } set { letter = value ?? "?"; Invalidate(); } }
     public Color Dot { get { return dot; } set { dot = value; Invalidate(); } }
+    Color ring = Color.Empty; public Color Ring { get { return ring; } set { ring = value; Invalidate(); } }  // a line around the picture (Account)
     public void SetImage(Image i) { if (img != null) img.Dispose(); img = i; Invalidate(); }
     protected override void Dispose(bool disposing) { if (disposing && img != null) img.Dispose(); base.Dispose(disposing); }
     // The picture or the letter in a circle. known: somebody is signed in, so the letter is in the colour of the app.
@@ -371,9 +372,11 @@ class AvatarView : Control {
     }
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; Color bg = FlatCheck.Bg(this); g.Clear(bg);
-        using (Font f = new Font(Theme.Title.FontFamily, Height * 0.4f, FontStyle.Bold, GraphicsUnit.Pixel)) Face(g, new Rectangle(0, 0, Width - 1, Height - 1), img, letter, true, f);
+        int side = Math.Min(Width, Height); Rectangle all = new Rectangle((Width - side) / 2, (Height - side) / 2, side - 1, side - 1), face = all;
+        if (!ring.IsEmpty) { using (Pen p = new Pen(ring, 3f)) g.DrawEllipse(p, all.X + 2, all.Y + 2, all.Width - 4, all.Height - 4); face = Rectangle.Inflate(all, -8, -8); }
+        using (Font f = new Font(Theme.Title.FontFamily, face.Height * 0.4f, FontStyle.Bold, GraphicsUnit.Pixel)) Face(g, face, img, letter, true, f);
         if (dot.IsEmpty) return;
-        int d = Math.Max(10, Height / 5); Rectangle at = new Rectangle(Width - d - 3, Height - d - 3, d, d);
+        int d = Math.Max(10, side / 5); Rectangle at = new Rectangle(all.Right - d - 2, all.Bottom - d - 2, d, d);
         using (SolidBrush edge = new SolidBrush(bg)) g.FillEllipse(edge, at.X - 3, at.Y - 3, d + 6, d + 6); using (SolidBrush b = new SolidBrush(dot)) g.FillEllipse(b, at);
     }
 }

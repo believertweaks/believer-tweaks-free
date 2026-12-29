@@ -93,7 +93,7 @@ partial class MainForm {
         switch (key) {
             case "check": return "It finds setup mistakes that cost FPS, like memory without XMP or an old graphics driver. It only reads.";
             case "bench": return "Play the same replay or Creative island three times. Then you can see what each change really does on this PC.";
-            case "fps": case "tweaks": return "Switch on the ones picked for this PC. Each one keeps your old value, so you can undo it any time.";
+            case "library": case "fps": case "tweaks": return "Switch on the ones picked for this PC. Each one keeps your old value, so you can undo it any time.";
             case "backups": return "Windows, driver and Fortnite updates can quietly reset settings. Settings Guard puts your tweaks back and tells you.";
             case "net": return "It pings every Fortnite region, so you can pick the one with the lowest ping.";
             case "input": return "Move the mouse for 2 seconds. Below 1000 Hz, each move reaches the game a little later.";
@@ -102,7 +102,7 @@ partial class MainForm {
         }
         return null;
     }
-    internal static readonly string[] CoachKeys = { "check", "bench", "fps", "tweaks", "backups", "net", "input", "clean", "compare" };
+    internal static readonly string[] CoachKeys = { "check", "bench", "library", "fps", "tweaks", "backups", "net", "input", "clean", "compare" };
 
     // Builds the steps. Blocker checks of the recommended tweaks can take a moment (WMI, driver calls), so this runs in the background.
     void RefreshChecklist() {
@@ -150,7 +150,7 @@ partial class MainForm {
         List<Tweak> want = Tweaks.Live.Where(t => rec.Contains(t.Id)).ToList();
         int on = 0, todo = 0;
         foreach (Tweak t in want) { if (t.IsOn()) on++; else { string why = null; try { why = t.WhyNot(); } catch { } if (why == null && InUse.Of(t) == null) todo++; } }
-        l.Add(Item(Edition.IsFree ? "tweaks" : "fps", "Apply the recommended tweaks", todo == 0 && on > 0,
+        l.Add(Item("library", "Apply the recommended tweaks", todo == 0 && on > 0,
             todo == 0 ? (on > 0 ? on + " on" : "nothing needed") : on + " on, " + todo + " to go"));
         l.Add(Item("clean", "Clean temporary files", Settings.Get("clean_last", "").Length > 0, Settings.Get("clean_last", "").Length > 0 ? "done" : "frees disk space"));
         FpsVerdict comparison = CompareBenchRuns(runs);

@@ -68,31 +68,83 @@ class SegBar : Control {
     }
 }
 
-// The big round switch on the Game Mode page. Off: a dark disc. On: a green ring with a soft glow. Live: the ring turns slowly.
+// The big round switch on the Game Mode page: a dark disc with a mint ring and a soft light around it. Off it says "Activate"; on, the disc
+// fills with mint and says what Game Mode does now. Live (the game runs): a bright piece of the ring turns slowly. As wide as it is told to be, the disc stays in the middle.
 class PowerBtn : Control {
-    bool on; float lit, hov; public bool Live; float turn; readonly Timer spin = new Timer();
+    static readonly Font WordF = Fonts.Poppins("SemiBold", 15f);
+    bool on; float lit, hov; public bool Live; float turn; string word = "Activate"; readonly Timer spin = new Timer();
     public PowerBtn() {
-        Size = new Size(140, 140); Cursor = Cursors.Hand; AccessibleRole = AccessibleRole.CheckButton; Keyb.Act(this, delegate { OnClick(EventArgs.Empty); });
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent;
+        Size = new Size(344, 344); Cursor = Cursors.Hand; AccessibleRole = AccessibleRole.CheckButton; Keyb.Act(this, delegate { OnClick(EventArgs.Empty); });
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent;
         spin.Interval = 40; spin.Tick += delegate { if (!Visible || !Live) return; turn = (turn + 3) % 360; Invalidate(); };
     }
-    public bool On { get { return on; } set { if (on == value) return; on = value; float f = lit, to = on ? 1f : 0f; Anim.Run(this, "l", 260, delegate(float t) { lit = f + (to - f) * t; Invalidate(); }, null); } }
+    public string Word { get { return word; } set { if (word == value) return; word = value; AccessibleName = "Game Mode: " + value; Invalidate(); } }
+    public bool On { get { return on; } set { if (on == value) return; on = value; float f = lit, to = on ? 1f : 0f; Anim.Run(this, "l", 320, delegate(float t) { lit = f + (to - f) * t; Invalidate(); }, null); } }
     public void SetLive(bool live) { Live = live && Prefs.Anim; if (Live) spin.Start(); else spin.Stop(); Invalidate(); }
     void To(float target) { float f = hov; Anim.Run(this, "h", 150, delegate(float t) { hov = f + (target - f) * t; Invalidate(); }, null); }
+    Rectangle Round { get { int d = Math.Min(Width, Height); return new Rectangle((Width - d) / 2, (Height - d) / 2, d, d); } }
+    const int Disc = 208;
+    protected override void WndProc(ref Message m) {  // only the disc takes the mouse, the light around it does not
+        base.WndProc(ref m); if (m.Msg != 0x84) return;
+        long at = m.LParam.ToInt64(); Point p = PointToClient(new Point((short)(at & 0xFFFF), (short)((at >> 16) & 0xFFFF))); double dx = p.X - Width / 2.0, dy = p.Y - Height / 2.0;
+        if (dx * dx + dy * dy > (Disc / 2.0 + 3) * (Disc / 2.0 + 3)) m.Result = (IntPtr)(-1);
+    }
     protected override void OnMouseEnter(EventArgs e) { To(1f); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { To(0f); base.OnMouseLeave(e); }
     protected override void Dispose(bool d) { if (d) spin.Dispose(); base.Dispose(d); }
     protected override void OnPaint(PaintEventArgs e) {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; Rectangle all = new Rectangle(0, 0, Width - 1, Height - 1);
-        RectangleF r = RectangleF.Inflate(all, -14, -14);
-        using (SolidBrush b = new SolidBrush(Anim.Mix(Theme.CardHi, Theme.Text, 0.05f * hov))) g.FillEllipse(b, r);
-        Color ring = Anim.Mix(Anim.Mix(Theme.Border, Theme.Text, 0.14f + 0.18f * hov), Theme.On, lit);
-        using (Pen p = new Pen(ring, 3f)) g.DrawEllipse(p, r);
-        if (Live) using (Pen p = new Pen(Anim.Mix(Theme.On, Color.White, 0.55f), 3f)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; g.DrawArc(p, r, turn, 70); }
-        Color c = Anim.Mix(Anim.Mix(Theme.Dim, Theme.Text, 0.4f + 0.4f * hov), Theme.On, lit); float cx = Width / 2f, cy = Height / 2f - 9;
-        using (Pen p = new Pen(c, 3.4f)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; g.DrawArc(p, cx - 15, cy - 13, 30, 30, -55, 290); g.DrawLine(p, cx, cy - 19, cx, cy - 2); }
-        TextRenderer.DrawText(g, on ? "On" : "Off", Theme.Bold, new Rectangle(0, (int)cy + 23, Width, 20), on ? Theme.Text : Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        if (Focused && ShowFocusCues) Keyb.Ring(g, new Rectangle(1, 1, Width - 3, Height - 3), 70);
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; Rectangle all = Round; float edge = (all.Width - Disc) / 2f;
+        RectangleF r = RectangleF.Inflate(all, -edge, -edge); float half = all.Width / 2f, inner = r.Width / 2f / half, power = 0.36f + 0.1f * hov + 0.08f * lit;
+        using (GraphicsPath gp = new GraphicsPath()) {  // the light: strongest at the ring, gone before the edge
+            gp.AddEllipse(all);
+            using (PathGradientBrush b = new PathGradientBrush(gp)) {
+                b.CenterPoint = new PointF(all.X + half, all.Y + half);
+                ColorBlend cb = new ColorBlend(); float at = 1f - inner;  // 0 = the outer edge, 1 = the middle
+                const int n = 14; cb.Positions = new float[n + 2]; cb.Colors = new Color[n + 2];
+                for (int i = 0; i <= n; i++) {
+                    float d = 1f - i / (float)n; double fall = Math.Exp(-5.2 * d * d - 0.9 * d) * (1 - d * d * d * d);  // d: 0 at the ring, 1 at the outer edge
+                    cb.Positions[i] = at * i / n; cb.Colors[i] = Color.FromArgb((int)Math.Round(255 * power * fall), Theme.On);
+                }
+                cb.Positions[n + 1] = 1f; cb.Colors[n + 1] = cb.Colors[n];
+                b.InterpolationColors = cb; g.FillPath(b, gp);
+            }
+        }
+        using (SolidBrush b = new SolidBrush(Anim.Mix(Anim.Mix(Theme.Card, Theme.CardHi, 0.15f + 0.35f * hov), Theme.On, 0.07f * lit))) g.FillEllipse(b, r);
+        using (Pen p = new Pen(Theme.On, 2f)) g.DrawEllipse(p, r);
+        if (Live) using (Pen p = new Pen(Anim.Mix(Theme.On, Color.White, 0.65f), 3.4f)) { p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; g.DrawArc(p, r, turn, 70); }
+        int cy = Height / 2; TextFormatFlags mid = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+        TextRenderer.DrawText(g, word, WordF, new Rectangle(0, cy - 18 - (on ? 10 : 0), Width, 36), Theme.On, mid);
+        if (on) TextRenderer.DrawText(g, "Click to turn off", Theme.Small, new Rectangle(0, cy + 10, Width, 20), Anim.Mix(Theme.Dim, Theme.Text, 0.3f), mid);
+        if (Focused && ShowFocusCues) Keyb.Ring(g, Rectangle.Round(RectangleF.Inflate(r, 6, 6)), (int)r.Width / 2);
+    }
+}
+
+// Rows with an icon, a name and a value at the right end.
+class FactRows : Control {
+    public class Row { public string Icon, Name, Value = "", Side = "", Under = ""; public Image Pic; public Color Tint = Color.Empty; }
+    static readonly Font NameF = Fonts.Poppins("", Theme.Large ? 10.75f : 10f), ValueF = Fonts.Poppins("Medium", Theme.Large ? 10.75f : 10f);
+    public const int RowH = 61; public readonly List<Row> Rows = new List<Row>();
+    public FactRows() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false); TabStop = false; }
+    public Row Add(string icon, string name) { Row r = new Row(); r.Icon = icon; r.Name = name; Rows.Add(r); Height = Rows.Count * RowH; return r; }
+    // Draws again only when something changed.
+    string said; public void Show2() { string s = string.Join("|", Rows.Select(r => r.Name + " " + r.Value + " " + r.Side + " " + r.Under + (r.Pic != null)).ToArray()); if (s == said) return; said = s; AccessibleName = s.Replace("|", ", "); Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent != null ? Parent.BackColor : Theme.Card);
+        const TextFormatFlags one = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+        for (int i = 0; i < Rows.Count; i++) {
+            Row r = Rows[i]; int y = i * RowH, right = (Parent == null ? Width : Math.Min(Width, Parent.ClientSize.Width - Left)) - 1; Color soft = Anim.Mix(Theme.Dim, Theme.Text, 0.35f);
+            using (Pen p = new Pen(soft, 1.8f)) { GraphicsState st = g.Save(); p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round; g.TranslateTransform(0, y + (RowH - 20) / 2f); g.ScaleTransform(20 / 24f, 20 / 24f); Icons.Draw(g, p, r.Icon); g.Restore(st); }
+            TextRenderer.DrawText(g, r.Name, NameF, new Rectangle(34, y, 130, RowH), soft, one);
+            int up = r.Under.Length > 0 ? 9 : 0;
+            if (r.Side.Length > 0) { int w = TextRenderer.MeasureText(r.Side, NameF, Size.Empty, TextFormatFlags.NoPadding).Width + 2; TextRenderer.DrawText(g, r.Side, NameF, new Rectangle(right - w, y, w, RowH), soft, one | TextFormatFlags.Right); right -= w + 18; }
+            int room = Math.Max(10, right - 150), vw = Math.Min(room, Math.Max(TextRenderer.MeasureText(r.Value, ValueF, Size.Empty, TextFormatFlags.NoPadding).Width, up == 0 ? 0 : TextRenderer.MeasureText(r.Under, Theme.Small, Size.Empty, TextFormatFlags.NoPadding).Width) + 2);
+            if (up > 0) TextRenderer.DrawText(g, r.Under, Theme.Small, new Rectangle(right - vw, y + up, vw, RowH), soft, one | TextFormatFlags.Right);
+            TextRenderer.DrawText(g, r.Value, ValueF, new Rectangle(right - vw, y - up, vw, RowH), r.Tint.IsEmpty ? Theme.Text : r.Tint, one | TextFormatFlags.Right);
+            if (r.Pic != null) {
+                Rectangle t = new Rectangle(right - vw - 12 - 38, y + (RowH - 38) / 2, 38, 38); using (GraphicsPath b = G.RR(t, 8)) using (SolidBrush f = new SolidBrush(Theme.CardHi)) g.FillPath(f, b);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(r.Pic, Rectangle.Inflate(t, -4, -4));
+            }
+        }
     }
 }
 

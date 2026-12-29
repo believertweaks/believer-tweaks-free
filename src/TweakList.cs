@@ -9,26 +9,26 @@ using System.Windows.Forms;
 
 partial class MainForm {
     // Adds the cards at y on page p and returns the y below them.
-    int AddTweakList(Panel p, List<Tweak> list, int y) {
-        if (list.Count == 0) return y;
-        TweakGrid g = new TweakGrid(); foreach (Tweak t in list) g.Controls.Add(MakeCard(t));
+    // more: what the own plan does not have, behind the own ones.
+    int AddTweakList(Panel p, List<Tweak> list, int y, List<LockedItem> more = null) {
+        List<LockedItem> shut = new List<LockedItem>(); TweakGrid g = new TweakGrid();
+        foreach (Tweak t in list) {
+            if (t.Tier >= 2 && !License.IsPremium && !t.IsOn()) shut.Add(new LockedItem { Cat = t.Cat ?? "", Title = t.Title, Desc = t.Desc, Tier = t.Tier, Warn = t.Exp, Big = t.Big, Reboot = t.Reboot, Note = t.Risk != null ? "risky" : t.Insecure ? "lowers protection" : "" }); else g.Controls.Add(MakeCard(t));  // one that is on can always be switched off
+        }
+        foreach (LockedItem i in more == null ? shut : shut.Concat(more)) g.Controls.Add(MakeLock(i));
+        if (g.Controls.Count == 0) return y;
         int h = g.Flow(Fluid.W0); g.SetBounds(24, y, Fluid.W0, h); p.Controls.Add(g);
         return y + h;
     }
 
+    static readonly string[] MoreEffect = { "power", "network", "background", "services", "gaming" };  // library groups that can be felt in a game; the others tidy Windows
     TweakCard MakeCard(Tweak t) {
         Toggle tg = new Toggle(); tg.On = t.IsOn();
-        List<KeyValuePair<string, Color>> tags = new List<KeyValuePair<string, Color>>();
-        if (t.Big) tags.Add(new KeyValuePair<string, Color>("BENCHMARK", Theme.Accent));  // 3.3.3: a chip with bars, next to any risk
-        if (t.Tier >= 2 && !License.IsPremium) tags.Add(new KeyValuePair<string, Color>("PREMIUM", Theme.Accent));
-        else if (t.Risk != null) tags.Add(new KeyValuePair<string, Color>("RISKY", Theme.Bad));
-        else if (t.Exp) tags.Add(new KeyValuePair<string, Color>("EXPERIMENTAL", Theme.Warn));
-        else if (t.Hidden) tags.Add(new KeyValuePair<string, Color>("REMOVED", Theme.Warn));
-        else if (t.Insecure) tags.Add(new KeyValuePair<string, Color>("LOWERS PROTECTION", Theme.Warn));
-        else if (!tg.On && InUse.Quick(t)) tags.Add(new KeyValuePair<string, Color>("IN USE HERE", Theme.Warn));  // InUse.cs: this PC needs what it stops
-        else if (!string.IsNullOrEmpty(t.Tag)) tags.Add(new KeyValuePair<string, Color>(t.Tag, Theme.Dim));
-        if (t.Reboot) tags.Add(new KeyValuePair<string, Color>("RESTART", Theme.Dim));
-        TweakCard r = new TweakCard(TweakIcon(t), TweakTint(t), t.Title, t.Desc, tags, tg);
+        List<string> tags = new List<string>();
+        tags.Add(t.Big ? "EFFECT3" : t.Cat == null || Array.IndexOf(MoreEffect, t.Cat) >= 0 ? "EFFECT2" : "EFFECT1");
+        tags.Add(t.Risk != null ? "RISKY" : t.Exp || t.Hidden ? "EXPERIMENTAL" : t.Insecure ? "LOWERS PROTECTION" : !tg.On && InUse.Quick(t) ? "IN USE HERE" : "SAFE");  // InUse.cs: this PC needs what it stops
+        if (t.Reboot) tags.Add("RESTART");
+        TweakCard r = new TweakCard(TweakIcon(t), TweakTint(t), t.Title, t.Desc, tags, t.Tier >= 2 && !License.IsPremium ? "PREMIUM" : t.Hidden ? "REMOVED" : null, tg);
         string offWhen = OffWhen(t); if (offWhen != null) TweakCard.Tips.SetToolTip(tg, WrapTip(offWhen));
         tg.Toggled += delegate { OnToggle(t, tg); };
         pairs.Add(new KeyValuePair<Tweak, Toggle>(t, tg));
@@ -103,7 +103,7 @@ partial class MainForm {
         tb.SetBounds(12, 10, 486, boxH - 20); tbHost.Controls.Add(tb);
         Toggle tg = new Toggle(); tg.On = rowToggle.On; tg.AccessibleName = t.Title; tg.BackColor = Theme.Bg; tg.Location = new Point(24, H - 2 - 46); body.Controls.Add(tg);
         Label tl = Lbl(body, tg.On ? "On" : "Off", Theme.Body, Theme.Text, 78, H - 2 - 46, 200, 24); tl.TextAlign = ContentAlignment.MiddleLeft;
-        tg.Toggled += delegate { rowToggle.On = tg.On; OnToggle(t, rowToggle); tg.On = rowToggle.On; tl.Text = tg.On ? "On" : "Off"; };
+        tg.Toggled += delegate { rowToggle.On = tg.On; Action show = delegate { if (tg.IsDisposed) return; tg.On = rowToggle.On; tl.Text = tg.On ? "On" : "Off"; }; OnToggle(t, rowToggle, show); show(); };
         Button cl = Btn(body, "Close", false, 534 - 110, H - 2 - 52, 110, delegate { f.Close(); });
         Polish(f); return f;
     }
@@ -152,68 +152,108 @@ partial class MainForm {
 
 // Cards in two or three columns, by the room there is. Cards in one row share a height: tall enough for the longest text.
 class TweakGrid : Panel, IFlow {
+    public bool All;  // a page that has nothing but locked cards: "Only my plan" does not empty it
     const int Gap = 12, MinW = 290;
     public TweakGrid() { BackColor = Theme.Bg; DoubleBuffered = true; }
     public int Flow(int width) {
-        List<TweakCard> cards = Controls.OfType<TweakCard>().ToList(); int cols = Math.Max(2, (width + Gap) / (MinW + Gap)), y = 0;
+        List<IGridCard> cards = new List<IGridCard>(); foreach (Control c in Controls) { bool show = All || !LockCard.MineOnly || !(c is LockCard); c.Visible = show; if (show && c is IGridCard) cards.Add((IGridCard)c); }
+        int cols = Math.Max(2, (width + Gap) / (MinW + Gap)), y = 0;
         for (int i = 0; i < cards.Count; i += cols) {
-            List<TweakCard> row = cards.Skip(i).Take(cols).ToList();
+            List<IGridCard> row = cards.Skip(i).Take(cols).ToList();
             int h = row.Max(c => c.Needs((width - Gap * (cols - 1)) / cols));
-            for (int k = 0; k < row.Count; k++) { int x = k * (width + Gap) / cols, x2 = (k + 1) * (width + Gap) / cols - Gap; row[k].SetBounds(x, y, x2 - x, h); row[k].Lay(); }
+            for (int k = 0; k < row.Count; k++) { int x = k * (width + Gap) / cols, x2 = (k + 1) * (width + Gap) / cols - Gap; ((Control)row[k]).SetBounds(x, y, x2 - x, h); row[k].Lay(); }
             y += h + Gap;
         }
         return Math.Max(0, y - Gap);
     }
 }
 
-// A card of the grid: the icon and the name on one line, what it does, "Read more", a line, then the tags (the measured result, worth a
-// benchmark, a risk, a restart) and the switch. The icon turns mint when the tweak is on; a click anywhere but the switch opens the details.
-class TweakCard : RoundPanel {
-    public event Action Open; const int Pad = 16, IconS = 30, TextX = Pad + IconS + 6;
-    static readonly Font TitleF = Fonts.Poppins("SemiBold", Theme.Large ? 11f : 10f);
-    internal static readonly ToolTip Tips = new ToolTip();
-    readonly IconBox icon; readonly Label title, desc, more; readonly Toggle sw; readonly Color tint; readonly List<PillLabel> pills = new List<PillLabel>();
-    public TweakCard(string iconKey, Color tint, string name, string text, List<KeyValuePair<string, Color>> tags, Toggle sw) {
-        Glow = true; Cursor = Cursors.Hand; this.tint = tint; this.sw = sw; sw.AccessibleName = name;
-        icon = new IconBox(iconKey); icon.Size = new Size(IconS, IconS); icon.BackColor = Color.Transparent; icon.Location = new Point(Pad, 14); Controls.Add(icon);
-        title = Text1(name, TitleF, Theme.Text); desc = Text1(text, Theme.Small, Theme.Dim);
-        foreach (KeyValuePair<string, Color> k in tags) {
-            IconChip p = IconChip.For(k.Key, k.Value); Controls.Add(p); pills.Add(p);
-            if (p.Tip != null) Tips.SetToolTip(p, p.Tip);
-            if (k.Key == "BENCHMARK") benchTag = p;
+// A small square with a drawing at the bottom of a card. What it means is in its tooltip, and for screen readers.
+class CardChip : PillLabel {
+    public readonly string Key, Tip; readonly string glyph; readonly int bars;
+    public CardChip(string key, string tip) : this(key) { Tip = tip; Text = tip; AccessibleName = tip; }  // the BIOS page says it in its own words
+    public CardChip(string key) {
+        Key = key; Size = new Size(30, 28); UseMnemonic = false;
+        switch (key) {
+            case "EFFECT3": bars = 3; ForeColor = Theme.Good; Tip = "Big effect: worth measuring in Benchmark"; break;
+            case "EFFECT2": bars = 2; ForeColor = Theme.Warn; Tip = "Some effect: it depends on your PC"; break;
+            case "EFFECT1": bars = 1; ForeColor = Theme.Good; Tip = "Small effect: more for a cleaner Windows than for FPS"; break;
+            case "SAFE": glyph = "shield"; ForeColor = Theme.Good; Tip = "No risk warning. Switching it off puts back what you had"; break;
+            case "RISKY": glyph = "warn"; ForeColor = Theme.Bad; Tip = "Risky: read the risk before you switch it on"; break;
+            case "EXPERIMENTAL": glyph = "warn"; ForeColor = Theme.Warn; Tip = "Experimental: check the result on your own PC"; break;
+            case "IN USE HERE": glyph = "warn"; ForeColor = Theme.Warn; Tip = "This PC uses what it stops: open it to see what"; break;
+            case "LOWERS PROTECTION": glyph = "lock"; ForeColor = Theme.Warn; Tip = "It turns down a Windows protection"; break;
+            default: glyph = "restart"; ForeColor = Theme.Ice; Tip = "Takes effect after a restart"; break;
         }
-        more = Text1("Read more", Theme.Link, Theme.Dim); more.Size = new Size(TextRenderer.MeasureText(more.Text, Theme.Link).Width + 2, 18);
-        more.MouseEnter += delegate { more.ForeColor = Theme.Text; }; more.MouseLeave += delegate { more.ForeColor = Theme.Dim; };
+        Text = Tip; AccessibleName = Tip;
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent != null ? Parent.BackColor : Theme.Card);
+        using (GraphicsPath box = G.RR(new Rectangle(0, 0, Width - 1, Height - 1), 8)) { using (SolidBrush b = new SolidBrush(Anim.Mix(Theme.Card, Theme.CardHi, 0.45f))) g.FillPath(b, box); using (Pen p = new Pen(Theme.Border)) g.DrawPath(p, box); }
+        if (glyph != null) { IconChip.Draw(g, glyph, (Width - 12) / 2f - 0.5f, (Height - 12) / 2f - 0.5f, ForeColor); return; }
+        g.SmoothingMode = SmoothingMode.None;
+        for (int i = 0; i < 3; i++) { int h = 4 + 3 * i; using (SolidBrush b = new SolidBrush(i < bars ? ForeColor : Anim.Mix(Theme.CardHi, ForeColor, 0.2f))) g.FillRectangle(b, 9 + i * 4, 19 - h, 3, h); }
+    }
+}
+
+// A card of the grid: the icon and the name on one line, two lines about it, a dashed line, then small squares (effect, risk, restart) and
+// the switch. All cards are equally tall. The icon turns mint when the tweak is on; a click anywhere but the switch opens the details.
+class TweakCard : RoundPanel, IGridCard {
+    public event Action Open; const int Pad = 24, IconS = 36, TextX = Pad + 36; internal const int TextTop = 51;
+    internal static readonly Font TitleF = Fonts.Poppins("SemiBold", Theme.Large ? 11f : 10f);
+    internal static readonly ToolTip Tips = new ToolTip();
+    // A long name gets a smaller size before it is cut.
+    static readonly Font[] TitleS = { TitleF, Fonts.Poppins("SemiBold", Theme.Large ? 10f : 9f), Fonts.Poppins("SemiBold", Theme.Large ? 9f : 8.25f) };
+    internal static Font NameFont(string name, int w) { foreach (Font f in TitleS) if (TextRenderer.MeasureText(name, f, Size.Empty, TextFormatFlags.NoPrefix).Width <= w) return f; return TitleS[TitleS.Length - 1]; }
+    internal static void FitName(Label l) { Font f = NameFont(l.Text, l.Width); if (l.Font != f) l.Font = f; l.Top += (TitleF.Height - f.Height + 1) / 2; }  // stays on the line of the icon
+    readonly IconBox icon; readonly Label title, desc; readonly string text; readonly PillLabel badge; readonly Toggle sw; readonly Color tint; readonly List<PillLabel> pills = new List<PillLabel>();
+    // badge: a short word in the top right corner, or null
+    public TweakCard(string iconKey, Color tint, string name, string text, List<string> tags, string badgeText, Toggle sw) {
+        Glow = true; Cursor = Cursors.Hand; this.tint = tint; this.sw = sw; this.text = text; sw.AccessibleName = name;
+        icon = new IconBox(iconKey); icon.Size = new Size(IconS, IconS); icon.BackColor = Color.Transparent; icon.Location = new Point(Pad - 3, 12); Controls.Add(icon);
+        title = Text1(name, TitleF, Theme.Text); desc = Text1(text, Theme.Body, Theme.Dim); desc.AccessibleName = text; Tips.SetToolTip(title, name);
+        foreach (string k in tags) {
+            CardChip p = new CardChip(k); Controls.Add(p); pills.Add(p); Tips.SetToolTip(p, p.Tip);
+            if (k.StartsWith("EFFECT")) benchTag = p;
+        }
+        if (badgeText != null) { badge = new PillLabel(); badge.Text = badgeText; badge.Font = Theme.Caps; badge.ForeColor = badge.Tint = Theme.Good; badge.Size = new Size(TextRenderer.MeasureText(G.Say(badgeText), Theme.Caps).Width + 14, 24); Controls.Add(badge); }
         Controls.Add(sw); sw.Changed += Light; Light();
     }
     Label Text1(string s, Font f, Color c) { Label l = new Label(); l.UseMnemonic = false; l.AutoEllipsis = true; l.Text = s; l.Font = f; l.ForeColor = c; Controls.Add(l); return l; }
     // on = mint, for every card; a risky one stays red
-    void Light() { Color c = !sw.On || tint == Theme.Bad ? tint : Theme.Good; icon.Tint = c; icon.Soft = !sw.On; Invalidate(true); }
+    void Light() { icon.Tint = !sw.On || tint == Theme.Bad ? tint : Theme.Good; Invalidate(true); }
 
-    int forW = -1, titleH, titleTop, descTop, descH, sepY;
+    int sepY, fitFor = -1;
     static int Wrapped(string s, Font f, int w) { return TextRenderer.MeasureText(s, f, new Size(w, 400), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height; }
-    public int Needs(int w) {
-        if (forW != w) {
-            forW = w;
-            // a label draws a wrapped line only when all of its line box fits, so the box is the full measured height
-            int th = Wrapped(title.Text, TitleF, w - TextX - Pad); titleH = th + 1; titleTop = 14 + Math.Max(0, (IconS - th) / 2);
-            descTop = Math.Max(14 + IconS, titleTop + titleH) + 6;
-            descH = Math.Max(18, Math.Min(Theme.Small.Height * 4 + 2, Wrapped(desc.Text, Theme.Small, w - 2 * Pad) + 2));  // up to four lines, the rest in the details
-        }
-        return descTop + descH + 4 + 18 + 12 + 1 + 48;
+    internal static readonly int Two = Wrapped("Ag\nAg", Theme.Body, 400);
+    static string Cut(string[] words, int n) { return string.Join(" ", words, 0, n).TrimEnd(',', '.', ':', ';') + "\u2026"; }
+    // The text cut to two lines after a whole word.
+    internal static string Fit(string s, int w) {
+        if (Wrapped(s, Theme.Body, w) <= Two) return s;
+        string[] words = s.Split(' '); int lo = 1, hi = words.Length - 1;
+        while (lo < hi) { int mid = (lo + hi + 1) / 2; if (Wrapped(Cut(words, mid), Theme.Body, w) <= Two) lo = mid; else hi = mid - 1; }
+        return Cut(words, lo);
     }
+    internal static int High { get { return TextTop + Two + 30 + 63; } }
+    public int Needs(int w) { return High; }
     public void Lay() {
-        Needs(Width); sepY = Height - 49;  // cards of one row share a height: their last lines too
-        title.SetBounds(TextX, titleTop, Width - TextX - Pad, titleH); desc.SetBounds(Pad - 3, descTop, Width - 2 * Pad + 3, descH); more.Location = new Point(Pad - 3, descTop + descH + 4);
+        sepY = TextTop + Two + 30; int right = Width - Pad;
+        if (badge != null) { badge.Location = new Point(Width - 12 - badge.Width, 12); right = badge.Left - 6; }
+        title.SetBounds(TextX, 21, right - TextX + (badge == null ? 12 : 0), 24); FitName(title);
+        int dw = Width - 2 * Pad + 4; if (fitFor != dw) { fitFor = dw; desc.Text = Fit(text, dw - 6); } desc.SetBounds(Pad - 3, TextTop, dw, Two + 2);
         int x = Pad; bool room = true;
         foreach (PillLabel p in pills) {
-            if (p == benchTag && proof != null) { p.Visible = false; continue; }  // the measured result says more than "worth measuring"
-            p.Location = new Point(x, sepY + 1 + (48 - p.Height) / 2); room = room && p.Right <= Width - Pad - 50; p.Visible = room; if (room) x = p.Right + 12;
+            if (p == benchTag && proof != null) { p.Visible = false; continue; }  // the measured result says more than a guess
+            p.Location = new Point(x, sepY + 15 + (28 - p.Height) / 2); room = room && p.Right <= Width - Pad - 50; p.Visible = room; if (room) x = p.Right + 17;
         }
-        sw.Location = new Point(Width - Pad - 46, sepY + 13); forW = -1;
+        sw.Location = new Point(Width - Pad - 46, sepY + 17);
         Invalidate();
     }
-    protected override void OnPaint(PaintEventArgs e) { base.OnPaint(e); if (sepY > 0) using (SolidBrush b = new SolidBrush(Theme.Border)) e.Graphics.FillRectangle(b, Pad, sepY, Width - 2 * Pad, 1); }
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e); if (sepY <= 0) return; Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.None;
+        using (Pen p = new Pen(Anim.Mix(Theme.Border, Theme.Text, 0.05f))) { p.DashPattern = new[] { 10f, 5f }; g.DrawLine(p, Pad, sepY, Width - Pad, sepY); }
+        PillLabel last = null; using (SolidBrush b = new SolidBrush(Theme.Border)) foreach (PillLabel p in pills) { if (!p.Visible) continue; if (last != null) g.FillRectangle(b, last.Right + 8, sepY + 23, 1, 13); last = p; }
+    }
     // 3.3.3: the result measured in Benchmark ("+8% FPS PROVEN", "NO CLEAR GAIN"), first among the tags; null takes it away.
     ProofBadge proof; PillLabel benchTag;
     public void SetProof(TweakProof p) {

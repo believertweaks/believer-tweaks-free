@@ -239,7 +239,7 @@ void BuildBench() {
     // Screenshots only (DevShots.cs): three runs before and three after the first tweak of the main tweak page, in the temporary
     // data folder, so the report, the measured card and the details can be looked at. Made-up numbers; never on the website.
     internal Tweak DevProofData() {
-        int pi = Array.IndexOf(navKeys, Edition.IsFree ? "tweaks" : "fps"); if (pi < 0) return null;
+        int pi = Array.IndexOf(navKeys, "fps"); if (pi < 0) return null;
         Tweak tw = null;
         foreach (KeyValuePair<Tweak, TweakCard> k in proofCards) {
             if (k.Value.IsDisposed) continue;

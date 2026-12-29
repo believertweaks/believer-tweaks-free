@@ -211,7 +211,7 @@ partial class MainForm {
         GateBusy(true, "Checking your plan...");
         Bg(delegate { return License.Sync(); }, delegate(string m) {
             if (NoProNeeded) { GateError(m ?? "No active Plus or Premium plan found. If you just paid, wait a minute and try again."); return; }
-            HideGate(); SetStatus("Pro is active. Welcome, " + DisplayName() + ".");
+            HideGate(); SetStatus(License.TierName + " is active. Welcome, " + DisplayName() + ".");
         });
     }
 

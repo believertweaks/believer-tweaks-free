@@ -23,8 +23,8 @@ static partial class Catalog {
     public static readonly List<CatDef> Cats = new List<CatDef>();
     public static readonly List<Tweak> Items = new List<Tweak>();
     // Two lists over all categories: what is worth switching on here, and what is on now (Library.cs fills them).
-    public static readonly CatDef Best = new CatDef("best", "Recommended", "Worth switching on for this PC, from every category. Built-in apps are not included: pick those yourself.", "check", Free);
-    public static readonly CatDef Active = new CatDef("active", "Switched on", "Everything from the library that is on now.", "tweaks", Free);
+    public static readonly CatDef Best = new CatDef("best", "Recommended", "Worth switching on for this PC, from every section. Built-in apps are not included: pick those yourself.", "check", Free);
+    public static readonly CatDef Active = new CatDef("active", "Switched on", "Everything that is on now. Switching it off puts back what you had.", "tweaks", Free);
     public static CatDef Cat(string key) { return key == Best.Key ? Best : key == Active.Key ? Active : Cats.FirstOrDefault(c => c.Key == key); }
     public static List<Tweak> In(string cat) { return Items.Where(t => t.Cat == cat).ToList(); }
 

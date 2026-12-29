@@ -77,8 +77,7 @@ static class XRay {
             int c = kv.Value >= 25 ? 6 : 4; if (cost + c > 10) c = Math.Max(0, 10 - cost); cost += c;
             string name = Friendly(kv.Key);
             r.Add(new XItem("app_" + kv.Key.ToLowerInvariant(), kv.Value >= 25 ? Finding.Bad : Finding.Warn, c, name + " uses the CPU in the background",
-                string.Format(CultureInfo.InvariantCulture, "{0} used {1:0}% of all CPU time while nothing else ran. Close it before you play{2}.", name, kv.Value,
-                free ? "" : ", or let Game Mode lower it while the game runs"), free ? "you" : "plus", free ? "startup" : "gamemode"));
+                string.Format(CultureInfo.InvariantCulture, "{0} used {1:0}% of all CPU time while nothing else ran. Close it before you play, or let Game Mode lower it while the game runs.", name, kv.Value), "free", "gamemode"));
         }
         return r;
     }
@@ -94,7 +93,7 @@ static class XRay {
         else r.Add(new XItem("settings", Finding.Ok, 0, "Recommended settings are on", "Everything recommended that this PC can use is switched on.", "", "library"));
         if (free)
             r.Add(new XItem("settings_more", Finding.Info, 0, "Plus goes further on this PC",
-                "Services, power plan, network card and graphics driver settings, Game Mode while you play and the Latency Test.", "plus", "pro"));
+                "Services, power plan, network card and graphics driver settings, Game Mode for every game and the Latency Test.", "plus", "pro"));
         else if (paid > 0)
             r.Add(new XItem("settings_more", Finding.Info, 0, "Premium has more settings for this PC",
                 paid + (paid == 1 ? " recommended setting" : " recommended settings") + " for this PC " + (paid == 1 ? "is" : "are") + " in Premium.", "premium", "account"));
@@ -365,7 +364,7 @@ partial class MainForm {
             new ToolTip().SetToolTip(w, p.Who == "you" ? "Fixed in Windows, the BIOS or by a cable: the app shows how." : "Fixed in the app with " + who + ".");
         }
         if (act.Length > 0) {
-            string page = locked ? (Edition.IsFree ? "pro" : "account") : p.Page;
+            string page = locked ? "pro" : p.Page;
             Chip a = new Chip(act, locked ? Theme.Ice : Theme.Accent, true); a.Location = new Point(740 - a.Width, y + 16);
             a.AccessibleName = act + ": " + p.Title; a.Click += delegate { XrClose(page); }; list.Controls.Add(a);
         }
@@ -378,7 +377,7 @@ partial class MainForm {
             case "net": return "Find the lag";
             case "gamemode": return "Open Game Mode";
             case "startup": return "Open Startup";
-            case "library": return "Open Tweak Library";
+            case "library": return "Open Tweaks";
             case "pro": return "See Plus";
             case "account": return "Open Account";
         }
@@ -391,5 +390,6 @@ partial class MainForm {
         if (xr != null) xr.Visible = false;
         int ix = page == null ? -1 : Array.IndexOf(navKeys, page);
         if (ix >= 0) { GoTo(ix); return; }
+        if (page == "pro") { OpenPlans(null, 0); return; }  // the plans on the website
     }
 }
