@@ -1104,7 +1104,7 @@ partial class MainForm : Form {
 
     List<Panel> pages = new List<Panel>(); List<NavBtn> navs = new List<NavBtn>();
     List<KeyValuePair<Tweak, Toggle>> pairs = new List<KeyValuePair<Tweak, Toggle>>();
-    Label status; PerformanceCounter cpu; Timer timer; bool restoreMade;
+    Label status; Timer timer; bool restoreMade;
 
     // --- window frame ---
     void Drag(object s, MouseEventArgs ev) {
@@ -1191,16 +1191,7 @@ partial class MainForm : Form {
         foreach (KeyValuePair<Tweak, Toggle> kv in pairs) if (!flipping.Contains(kv.Key)) kv.Value.On = kv.Key.IsOn();  // one that is being switched keeps its place
         UpdateCount();
     }
-    string ActiveProfileName() {
-        HashSet<string> on = new HashSet<string>(Tweaks.All.Where(x => x.IsOn()).Select(x => x.Id));
-        if (on.Count == 0) return "None";
-        Profile[] ps = new Profile[] { Profiles.Safe(hw), Profiles.Balanced(hw), Profiles.Performance(hw) };
-        foreach (Profile pr in ps) if (on.SetEquals(pr.Ids)) return pr.Name;
-        return "Custom";
-    }
     void UpdateCount() {
-        int on = Tweaks.All.Count(t => t.IsOn());
-        if (lblCount != null) lblCount.Text = "Tweaks on: " + on + " of " + Tweaks.All.Count;
         UpdateHeroes();
         UpdateHomeStatus(); UpdateLibHead();
     }

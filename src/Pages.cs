@@ -33,7 +33,7 @@ partial class MainForm {
     static readonly string[][] sideMenu = { new[] { "General", "update", "home", "check", "fixes", "resources", "backups", "settings" }, new[] { "Tools", "gamemode", "games", "bench", "lab", "latency", "dns" },
         new[] { "Optimizations", "library", "fps", "gpu", "input", "net", "system", "bios", "clean", "startup" } };
     string[] navKeys = PageKeys;
-    AButton upBtn; Label lblHomeTitle, lblCount, lblEdition, accMsg, devNote;
+    AButton upBtn; Label lblHomeTitle, lblEdition, accMsg, devNote;
     bool profBusy;
     Panel[] barBack = new Panel[4], barFill = new Panel[4]; Label[] barVal = new Label[4];
     long lastBytes = -1; DateTime lastT; Hw hw = new Hw(); int tick; bool started;
@@ -51,9 +51,10 @@ partial class MainForm {
         BuildGate(); Polish(this); Relayout(); GoTo(0); UpdateCount(); UpdateEdition();
 
         timer = new Timer(); timer.Interval = 1000; timer.Tick += delegate { UpdateMetrics(); }; timer.Start();
-        StartBackground(); started = true; ScheduleUpdateCheck();
+        bool resumed = StartBackground(); started = true; ScheduleUpdateCheck();
         Timer pcT = new Timer(); pcT.Interval = 4000; pcT.Tick += delegate { pcT.Stop(); pcT.Dispose(); if (checkLast == null) RunCheck(); }; pcT.Start();  // PC Check runs once soon after start
-        if (GateNeeded) ShowGate(); else if (NoProNeeded) ShowNoPro();
+        if (GateNeeded && resumed) SessionEnded();  // the server ended the saved sign-in before this line: the screen has to say so
+        else if (GateNeeded) ShowGate(); else if (NoProNeeded) ShowNoPro();
         else FirstStartSteps();
         if (Prefs.Anim) { Opacity = 0; Shown += delegate { Anim.Run(this, "fade", 160, delegate(float t) { Opacity = t; }, delegate { Opacity = 1; }); }; }
         if (Interrupted.Report != null) SetStatus(Interrupted.Report);
@@ -204,7 +205,8 @@ partial class MainForm {
         UpdateSideProfile(); if (upBtn != null) upBtn.Visible = !TopPlan; ShowMine();
     }
 
-void StartBackground() {
+bool StartBackground() {  // true: a sign-in was saved on this PC
+        bool resumed = false;
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
             Hw h = HwInfo.Detect();
             try { BeginInvoke((MethodInvoker)delegate { hw = h; }); } catch { }
@@ -215,11 +217,17 @@ void StartBackground() {
             License.LoadCached(); UpdateEdition();
             string rt = Vault.LoadRefresh();
             if (rt != null) {
-                Api.Refresh = rt;
-                Bg(delegate { return License.Sync(); }, delegate(string msg) { if (msg != null) SetStatus(msg); UpdateEdition(); RefreshAccountView(); if (GateNeeded && !gate.Visible) ShowGate(); else if (NoProNeeded) ShowNoPro(); else if (gate.Visible && gateView == "nopro") HideGate(); });
+                resumed = true; int login = Api.Resume(rt); SyncResult r = null;
+                Bg(delegate { r = License.Sync(login); return null; }, delegate(string wrong) {
+                    if (GateNeeded) { SessionEnded(); return; }
+                    if (login != Api.Login || r == null) return;  // another account signed in meanwhile
+                    if (r.Text != null) SetStatus(r.Text);
+                    RefreshAccountView(); AfterSync(true);
+                });
             }
         }
         if (!Quiet) Bg(delegate { AutoStart.Refresh(); UpdWatch.Refresh(); return null; }, delegate(string m) { });  // Tray.cs
+        return resumed;
     }
 
     // ---------------------------------------------------------------- Home
@@ -238,10 +246,20 @@ void StartBackground() {
         tick++; HomeLiveTick();
         RateTick();  // Community.cs
         if (tick % 60 == 0) License.Touch();
-        if (License.Enforced && Api.Refresh != null && tick % 3600 == 3599) Bg(delegate { return License.Sync(); }, delegate(string msg) { UpdateEdition(); });
+        if (License.Enforced && Api.Refresh != null && !loginBusy && tick % (License.Confirmed ? 3600 : 120) == (License.Confirmed ? 3599 : 119)) { bool sure = License.Confirmed; int plan = OwnPlan; SyncBg(delegate(SyncResult r) { if (r.Ok != sure || OwnPlan != plan) AfterSync(false); else UpdateEdition(); }); }
+        if (Vault.Unsaved && tick % 60 == 30) Bg(delegate { Api.SaveAgain(); return null; }, delegate(string m) { });
+        if (Vault.Unsaved != unsavedTold && !gate.Visible) { unsavedTold = Vault.Unsaved; if (unsavedTold) SetStatus("You are signed in, but Windows could not save it (is the disk full?). After closing the app you have to sign in again."); }
     }
 
-void Say(string m) { accMsg.Text = m ?? ""; }
+bool unsavedTold;
+    // The plan may be another one than before: the screen "Plus or Premium needed" and the switches follow it.
+    void AfterSync(bool starting) {  // starting: the app was just opened; later the screen never comes over the pages in the middle of something
+        UpdateEdition(); RefreshToggles();
+        if (gate.Visible && gateView != "nopro") return;
+        if (NoProNeeded) { if (gate.Visible ? gMain.Enabled : starting) ShowNoPro(); } else if (gate.Visible) HideGate();
+    }
+
+    void Say(string m) { accMsg.Text = m ?? ""; }
 
     string DisplayName() {
         string n = License.Nickname.Length > 0 ? License.Nickname : Settings.Get("nick", "");
@@ -255,12 +273,15 @@ void Say(string m) { accMsg.Text = m ?? ""; }
         AccHeight(signedIn);
         UpdateEdition(); UpdateWelcome();
         if (!signedIn) return;
-        FillAccount();
+        FillAccount(); int login = Api.Login; ApiResult me = null, dev = null;
         Bg(delegate {
-            lastMe = Api.Call("GET", "/api/me", null, true); lastDev = Api.Call("GET", "/api/devices", null, true);
-            if (lastMe.Ok) { License.Nickname = Api.S(lastMe.Json, "nickname"); License.DiscordName = Api.S(lastMe.Json, "discord_name"); License.Member = Api.S(lastMe.Json, "discord_member") != "False"; Settings.Set("nick", License.Nickname); }
-            return lastMe.Status == 0 ? "Offline: showing the saved permit." : null;
-        }, delegate(string msg) { if (msg != null) SetStatus(msg); FillAccount(); UpdateWelcome(); });
+            me = Api.Call("GET", "/api/me", null, true, login); dev = Api.Call("GET", "/api/devices", null, true, login);
+            if (me.Ok) Api.While(login, delegate { License.DiscordName = Api.S(me.Json, "discord_name"); License.Member = Api.S(me.Json, "discord_member") != "False"; License.KeepNick(Api.S(me.Json, "nickname")); });
+            return me.Status == 0 ? "Offline: showing the saved permit." : null;
+        }, delegate(string msg) {
+            if (login != Api.Login || me == null || dev == null || me.Error == "session_changed") return;  // the answer is about another sign-in
+            lastMe = me; lastDev = dev; if (msg != null) SetStatus(msg); FillAccount(); UpdateWelcome();
+        });
     }
 
     bool firstVisit;  // nobody has signed in here before: "Welcome" instead of "Welcome back", until the app is opened again
@@ -300,15 +321,37 @@ void Say(string m) { accMsg.Text = m ?? ""; }
     void DoSaveNick() {
         string n = txtNick.Text.Trim();
         if (n.Length < 2) { SetStatus("Use at least 2 characters for your name."); return; }
-        Bg(delegate { ApiResult r = Api.Call("POST", "/api/me/nickname", Body("nickname", n), true); if (!r.Ok) return Api.Explain(r); License.Nickname = Api.S(r.Json, "nickname"); Settings.Set("nick", License.Nickname); return null; },
-           delegate(string m) { if (m != null) { SetStatus(m); return; } SetStatus("Saved: your name is " + License.Nickname + "."); AccEdit(false); FillAccount(); UpdateWelcome(); });
+        int login = Api.Login;
+        Bg(delegate { return SendNick(login, n); }, delegate(string m) { if (login != Api.Login) return; if (m != null) { SetStatus(m); return; } SetStatus("Saved: your name is " + License.Nickname + "."); AccEdit(false); FillAccount(); UpdateWelcome(); });
     }
 
+    string SendNick(int login, string n) {
+        ApiResult r = Api.Call("POST", "/api/me/nickname", Body("nickname", n), true, login); if (!r.Ok) return Api.Explain(r);
+        Api.While(login, delegate { License.KeepNick(Api.S(r.Json, "nickname")); }); return null;
+    }
+
+    // What the window still shows of an account that is not signed in any more.
+    void AccountGone() {
+        lastMe = null; lastDev = null; accAvatarUrl = null; accAvatar.SetImage(null); navAccount.SetPic(null); txtPromo.Text = "";
+        if (planPoll != null) planPoll.Stop();  // it waited for a plan of that account
+    }
+
+    // This PC forgets the account at once; the server is told after that, and both results are said as they are.
     void DoSignOut() {
-        Bg(delegate { try { Api.Call("POST", "/api/logout", null, true); } catch { } Api.Access = null; Api.Refresh = null; Vault.Clear(); License.Reset(); return null; },
-           delegate(string msg) { lastMe = null; lastDev = null; accAvatarUrl = null; accAvatar.SetImage(null); navAccount.SetPic(null); SetStatus("Signed out."); RefreshAccountView(); if (GateNeeded) ShowGate(); });
+        OldSession o = Api.End(Api.Login); if (o == null) return;
+        AccountGone(); RefreshAccountView(); RefreshToggles(); if (GateNeeded) ShowGate(); bool closed = false;
+        SetStatus("Signed out on this PC.");
+        Bg(delegate { closed = Api.Revoke(o); return null; }, delegate(string wrong) {
+            string m = SignedOutText(o.Gone, closed); if (Api.Refresh == null) SetStatus(m);
+            if (!(o.Gone && closed) && gate.Visible && gateView == "signin" && gDiscord.Enabled) GateError(m);
+        });
     }
-
+    internal static string SignedOutText(bool here, bool server) {
+        return here && server ? "Signed out."
+            : here ? "Signed out on this PC. The server did not answer: after the next sign-in, press Sign out other sessions in Account."
+            : server ? "Signed out. Windows kept the old sign-in file, but the server does not take it any more."
+            : "Not signed out fully: the server did not answer and Windows kept the sign-in file. If the next start signs you in, sign out again.";
+    }
     // Buying and managing Pro happen in the browser (Creem). Signed in, the server gives a one-time link that opens the
     // plans already tied to this account; signed out, the plans page asks for a sign-in first.
     void OpenCheckout() { OpenBillingPage("buy", "Finish the payment in the browser, then press Refresh on the Account page."); }
@@ -330,29 +373,34 @@ void Say(string m) { accMsg.Text = m ?? ""; }
 
     void DoDeactivate(string id, string name) {
         if (Msg.Show(this, "Remove " + name + " from your account? It gets signed out and its place is free again. Its tweaks stay as they are.", "Remove a PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        Bg(delegate { ApiResult r = Api.Call("POST", "/api/devices/" + id + "/deactivate", new Dictionary<string, object>(), true); return r.Ok ? "The PC was removed." : Api.Explain(r); }, delegate(string msg) { SetStatus(msg); RefreshAccountView(); });
+        int login = Api.Login;
+        Bg(delegate { ApiResult r = Api.Call("POST", "/api/devices/" + id + "/deactivate", new Dictionary<string, object>(), true, login); return r.Ok ? "The PC was removed." : Api.Explain(r); }, delegate(string msg) { SetStatus(msg); RefreshAccountView(); });
     }
 
     void DoRevokeOthers() {
-        Bg(delegate { ApiResult r = Api.Call("POST", "/api/sessions/revoke-others", new Dictionary<string, object>(), true); return r.Ok ? "Other sessions were signed out." : Api.Explain(r); }, delegate(string msg) { SetStatus(msg); });
+        int login = Api.Login;
+        Bg(delegate { ApiResult r = Api.Call("POST", "/api/sessions/revoke-others", new Dictionary<string, object>(), true, login); return r.Ok ? "Other sessions were signed out." : Api.Explain(r); }, delegate(string msg) { SetStatus(msg); });
     }
 
     void DoRedeem() {
         string code = txtPromo.Text.Trim();
         if (code.Length == 0) return;
-        Bg(delegate { ApiResult r = Api.Call("POST", "/api/redeem", Body("code", code), true); if (!r.Ok) return Api.Explain(r); License.Sync(); return "Code accepted."; },
-           delegate(string msg) { SetStatus(msg); UpdateEdition(); RefreshAccountView(); RefreshToggles(); });
+        int login = Api.Login;
+        Bg(delegate {
+            ApiResult r = Api.Call("POST", "/api/redeem", Body("code", code), true, login); if (!r.Ok) return Api.Explain(r);
+            return License.Sync(login).Ok ? "Code accepted." : "Code accepted. Your plan could not be loaded yet: press Refresh in a minute, the code is not needed again.";
+        }, delegate(string msg) { if (login != Api.Login) return; SetStatus(msg); UpdateEdition(); RefreshAccountView(); RefreshToggles(); });
     }
 
     void DoCreator() {
         string code = txtCreator.Text.Trim();
-        if (NeedServer()) return;
+        if (NeedServer()) return; int login = Api.Login; ApiResult got = null;
         Bg(delegate {
-            ApiResult r = Api.Call("POST", "/api/me/creator", Body("code", code), true);
+            ApiResult r = Api.Call("POST", "/api/me/creator", Body("code", code), true, login);
             if (!r.Ok) return r.Error == "invalid_code" ? "No creator has the code " + code.ToUpper() + ". Check the spelling." : Api.Explain(r);
-            lastMe = r; string n = Api.S(r.Json, "creator_name");
+            got = r; string n = Api.S(r.Json, "creator_name");
             return code.Length == 0 ? "Creator code removed." : "Thanks for supporting " + (n.Length > 0 ? n : code.ToUpper()) + ".";
-        }, delegate(string msg) { SetStatus(msg); FillAccount(); });
+        }, delegate(string msg) { if (login != Api.Login) return; if (got != null) lastMe = got; SetStatus(msg); FillAccount(); });
     }
 
     void DoDelete() {
@@ -360,10 +408,19 @@ void Say(string m) { accMsg.Text = m ?? ""; }
         if (typed == null) return;
         if (typed.Trim() != "DELETE") { SetStatus("Not deleted: type DELETE in capital letters to confirm."); return; }
         if (Msg.Show(this, "This permanently deletes your account and devices, and cancels your subscription if you have one. Payment records are kept only in anonymised form as required for accounting. Your tweaks stay as they are (revert them first if you want). Continue?", "Delete account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        int login = Api.Login; bool deleted = false, fresh = false;
         Bg(delegate {
-            ApiResult r = Api.Call("DELETE", "/api/account", Body("confirm", "DELETE"), true);
+            ApiResult r = Api.Call("DELETE", "/api/account", Body("confirm", "DELETE"), true, login);
+            fresh = !r.Ok && Api.NeedsFresh(r);
             if (!r.Ok) return Api.Explain(r);
-            Api.Access = null; Api.Refresh = null; Vault.Clear(); License.Reset(); return "Account deleted.";
-        }, delegate(string msg) { SetStatus(msg); lastMe = null; lastDev = null; accAvatarUrl = null; accAvatar.SetImage(null); navAccount.SetPic(null); RefreshAccountView(); if (GateNeeded) ShowGate(); });
+            deleted = true; Api.End(login); return "Account deleted.";
+        }, delegate(string msg) {
+            if (fresh && login == Api.Login) {  // signed in long ago: the page in the browser asks who it is and can delete the account too
+                string page = Api.Base + "/account?other=1";
+                msg = "Nothing was deleted yet. To be sure it is you, sign in " + (OpenUrl(page) ? "on the page in your browser" : "on this page: " + page) + " and press Delete my account there.";
+            }
+            SetStatus(msg); if (!deleted) return;  // nothing was deleted: the account stays on the screen and it can be tried again
+            AccountGone(); RefreshAccountView(); RefreshToggles(); if (GateNeeded) { ShowGate(); gateMsg.ForeColor = Theme.Dim; gateMsg.Text = msg; }
+        });
     }
 }

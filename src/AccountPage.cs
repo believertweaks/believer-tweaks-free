@@ -94,7 +94,7 @@ partial class MainForm {
         accPro = Follow(Btn(pc, "See plans", true, 20, 196, 176, delegate { if (Edition.IsFree && License.Has("apply_tweaks")) OpenProDownload(); else if (License.IsPro) OpenManagePlan(); else OpenPlans(null, 0); }), "L");
         accJoin = Follow(Btn(pc, "Join our Discord", true, 20, 196, 176, delegate { OpenInvite(); }), "L"); accJoin.Visible = false;  // same place as See plans (never both)
         accUp = Follow(Btn(pc, "I paid: install it here", false, 204, 196, 170, delegate { UnlockNow(); }), "L"); accUp.Visible = false;  // Unlock.cs
-        Follow(Btn(pc, "Refresh", false, 384, 196, 90, delegate { Bg(delegate { return License.Sync(); }, delegate(string m) { SetStatus(m ?? "Your plan is up to date."); RefreshAccountView(); RefreshToggles(); }); }), "R");
+        Follow(Btn(pc, "Refresh", false, 384, 196, 90, delegate { SyncBg(delegate(SyncResult r) { SetStatus(r.Text ?? "Your plan is up to date."); RefreshAccountView(); AfterSync(false); }); }), "R");
 
         // three numbers of this PC
         accFacts[0] = new AccFact("fps", "Tweaks on", delegate { GoTo(Array.IndexOf(navKeys, "library")); });

@@ -37,9 +37,9 @@ partial class MainForm {
         if (DateTime.UtcNow > planUntil) { planPoll.Stop(); return; }
         if (planLook || updInstalling) return;
         if (unlockBusy) return;
-        planLook = true;
-        Bg(delegate { try { return License.Sync(); } catch { return null; } }, delegate(string ignored) {
-            planLook = false; if (OwnPlan <= planHad) return;
+        planLook = true; int login = Api.Login;
+        Bg(delegate { License.Sync(login); return null; }, delegate(string ignored) {
+            planLook = false; if (login != Api.Login || OwnPlan <= planHad) return;
             planPoll.Stop(); planHad = OwnPlan; UpdateEdition(); RefreshAccountView(); RefreshToggles();
             if (unlockAsked) return; unlockAsked = true; UnlockNow();
         });

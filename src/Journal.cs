@@ -4,10 +4,14 @@ using System.Collections.Generic;
 using System.IO;
 
 static class AppInfo {
-    public const string Version = "4.0.8";
+    public const string Version = "4.0.9";
     // What changed in this version, for the Settings page: short lines. The full history is below.
     // The installer's "What is new" shows the first 4, two lines each: keep them under ~105 characters.
     public static readonly string[] News = {
+        "Sign-in holds on when the internet drops for a moment, and shows a link when no browser opens.",
+        "Sign out and a late answer from our server can no longer mix up two accounts on one PC.",
+        "Your account page online can change your e-mail, sign out every PC and delete the account.",
+        "Fixed: when Windows refuses to put your old DNS servers back, the app keeps them and can try again.",
         "New page DNS: ranks DNS servers by answer time. One click switches, another puts yours back.",
         "Three new settings: Notepad and Paint without AI, and no maker's apps that install themselves.",
         "New page Resources: Windows tools, driver and program downloads from the makers' own sites, and guides.",
@@ -40,6 +44,7 @@ static class AppInfo {
         "Benchmark also measures VALORANT and Counter-Strike 2, and shows an example of the Freeze Detective.",
     };
     public const string Changelog =
+        "4.0.9  Accounts and sign-in. The sign-in waits through a short loss of the connection, shows its link when no browser opens and says why a code was refused. An answer that comes late, after Cancel or Sign out, is thrown away. Sign out says what happened on this PC and on our server. When your plan can't be checked, the app says so and tries again, and it does not send you to pay a second time. The account page online can change the e-mail address, sign out every PC and delete the account; changes like these ask for a fresh sign-in. Fixed: when Windows refused to put the old DNS servers back, their backup could get lost. Now it is kept until Windows really uses them again.\r\n" +
         "4.0.8  A new page DNS in every plan: it asks seven public DNS servers and the one of your router the same six names, puts them in order of their answer time and switches to the one you choose. Put back my DNS returns the servers you had, and the change is on the Undo page too. A faster DNS server can open the launcher, stores and websites sooner. It does not change your ping in a match.\r\n" +
         "4.0.7  Eight new settings. In every plan: Notepad and Paint without AI, and no apps that come with a mouse or keyboard by themselves. Plus: big Windows updates half a year later, Bluetooth off, and Windows services share processes again. Premium: no old IPv6 tunnels, and Wi-Fi that stays with one router (Intel cards). A new page Resources opens Windows tools, the makers' own download pages, guides and our Discord. The app downloads nothing from there by itself. The Account page has a new look, and a click on your account in the menu opens Settings, Rate the app, Discord and Sign out. Long names of settings are no longer cut.\r\n" +
         "4.0.6  Game Mode is in the free app: the whole page works for Fortnite, in all three modes. Plus adds other games and Boost-Ups. All settings are on one page called Tweaks: cards with a switch that works at once, a search over everything, and risky ones in a section of their own. The menu is the same in every plan, and what a plan does not have is shown below your own settings with the plan it belongs to (Only my plan hides it). A bar at the top counts the changes that start working after a restart. PC Check remembers the BIOS version, the memory speed and Resizable BAR and says when they got lost, for example after a BIOS update. The BIOS page (Premium) has groups, a search and 18 more settings. It only gives advice and writes nothing to the BIOS. The app can be rated with stars: it asks once, a week after the first day. The full app is called Believer Tweaks, without Pro. Upgrade opens the plans on our website.\r\n" +

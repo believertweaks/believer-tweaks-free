@@ -143,8 +143,8 @@ static class DnsPick {
     class Step { public DnsCard Card; public bool Six, New; public string[] Before; }
     public static void On() {
         DnsProv p = Find(Settings.Get("dns_pick", "")); if (p == null) throw new Exception("Choose a DNS server on the page DNS first.");
-        Tweak old = Tweaks.Get("dns"); if (old != null && old.IsOn()) old.Disable();  // the setting of earlier versions: its original goes back first
         List<DnsCard> cards = Cards(); if (cards.Count == 0) throw new Exception("No connected network adapter was found.");
+        Tweak old = Tweaks.Get("dns"); if (old != null && old.IsOn()) old.Disable();  // the setting of earlier versions: its original goes back first
         List<Step> done = new List<Step>();
         try {
             foreach (DnsCard c in cards) foreach (bool six in new[] { false, true }) {
@@ -170,15 +170,20 @@ static class DnsPick {
         List<KeyValuePair<string, bool>> all = Saved(); if (all.Count == 0) throw new Exception("The saved DNS servers are missing. Set DNS to automatic in Windows Settings, Network and internet.");
         foreach (KeyValuePair<string, bool> k in all) {
             string path = Path(k.Key, k.Value); int i = IndexOf(k.Key);
-            // At once for a connection that is there; the saved value goes back in any case, with its check.
-            if (i >= 0) Put(i, k.Value, SavedServers(path));
+            // A failed live change must not consume the backup. A second undo retries the remaining adapters.
+            if (i >= 0) {
+                string[] want = SavedServers(path);
+                if (!Put(i, k.Value, want) || !Same(Split(Read(path, Val)), want))
+                    throw new Exception("Windows did not restore the DNS servers. The remaining backups are saved. Try again.");
+            }
             PutBack(path);
         }
         try { Flush(); } catch { }
     }
     static bool Holds() {
-        DnsProv p = Find(Settings.Get("dns_pick", "")); if (p == null) return true;
-        return Saved().Where(k => !k.Value).All(k => Same(Split(Read(Path(k.Key, false), Val)), p.Auto ? A() : p.V4));
+        DnsProv p = Find(Settings.Get("dns_pick", "")); if (p == null) return false;
+        var saved = Saved();
+        return saved.Count > 0 && saved.All(k => Same(Split(Read(Path(k.Key, k.Value), Val)), p.Auto ? A() : k.Value ? p.V6 : p.V4));
     }
     static string Why() { return IPGlobalProperties.GetIPGlobalProperties().DomainName.Length > 0 && InDomain() ? "This PC belongs to a company or school network, which needs its own DNS server" : null; }
     static bool InDomain() { return !string.IsNullOrEmpty(Reg.Read("HKLM", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "Domain")); }
@@ -217,9 +222,17 @@ static class DnsPick {
             };
             Settings.Set("dns_pick", "cloudflare"); On(); bool one = reg[p4] == "1.1.1.1,1.0.0.1" && reg[p6] == "2606:4700:4700::1111,2606:4700:4700::1001" && Holds();
             Settings.Set("dns_pick", "google"); bool gone = !Holds(); On(); bool two = reg[p4] == "8.8.8.8,8.8.4.4" && Holds();
+            string six = reg[p6]; reg[p6] = "";
+            check("dns: a change to IPv6 alone is detected", !Holds(), null);
+            reg[p6] = six;
             Settings.Set("dns_pick", "quad9"); calls = 0; fail = 2; string said = null; try { On(); } catch (Exception e) { said = e.Message; } fail = -1;
             check("dns: a failed change leaves the servers as they were", said != null && said.EndsWith("as before.") && reg[p4] == "8.8.8.8,8.8.4.4" && Saved().Count == 2, said);
-            Settings.Set("dns_pick", "auto"); On(); bool auto = reg[p4] == "" && reg[p6] == "" && Holds(); Off();
+            Settings.Set("dns_pick", "auto"); On(); bool auto = reg[p4] == "" && reg[p6] == "" && Holds();
+            calls = 0; fail = 0; bool refused = false;
+            try { Off(); } catch (Exception e) { refused = e.Message.Contains("did not restore"); } finally { fail = -1; }
+            check("dns: Windows refusing undo leaves backups for another try", refused && Saved().Count == 2, null);
+            Off();
+            check("dns: no backup cannot confirm an active choice", !Holds(), null);
             check("dns: choose, change and undo put back the first servers", one && gone && two && auto && reg[p4] == "10.0.0.5,10.0.0.6" && reg[p6] == "" && Saved().Count == 0, reg[p4]);
             Settings.Set("dns_pick", "google"); calls = 0; fail = 0; try { On(); } catch { } fail = -1;
             check("dns: a failed first change leaves nothing behind", reg[p4] == "10.0.0.5,10.0.0.6" && Saved().Count == 0, null);
@@ -299,7 +312,10 @@ partial class MainForm {
         DnsShow();
     }
     DnsProv DnsUsed() {
-        if (DnsPick.Switch.IsOn()) return dnsAll.FirstOrDefault(p => p.Key == Settings.Get("dns_pick", ""));
+        if (DnsPick.Switch.IsOn()) {
+            DnsProv selected = dnsAll.FirstOrDefault(p => p.Key == Settings.Get("dns_pick", ""));
+            if (selected != null && selected.V4.Contains(dnsFirst)) return selected;
+        }
         return dnsFirst == null ? null : dnsAll.FirstOrDefault(p => p.V4.Contains(dnsFirst));
     }
     void DnsShow() {
@@ -307,7 +323,7 @@ partial class MainForm {
         for (int k = 0; k < order.Length; k++) {
             DnsLine l = dnsLines[k]; l.P = dnsAll[order[k]]; l.Rank = k + 1; l.Ms = dnsMs[order[k]]; l.Best = k == 0 && l.Ms >= 0 && !dnsBusy; l.Busy = dnsBusy; l.InUse = l.P == used; l.Last = k == 0 || k == order.Length - 1; l.Pick.Enabled = !profBusy && !dnsBusy && l.Ms != DnsPick.NoAnswer; l.Set();
         }
-        dnsBack.Enabled = on && !profBusy; DnsAgo();
+        dnsBack.Enabled = on && !profBusy && !dnsBusy; DnsAgo();
         dnsSay.Text = (used != null ? "In use now: " + used.Name + ". " : dnsFirst != null ? "In use now: " + dnsFirst + ". " : "") + (!dnsBusy && dnsAt != DateTime.MinValue && dnsMs.All(m => m < 0) ? "No server answered. Check your internet connection, then test again." : "The launcher, stores and websites can open a little faster. Your ping in a match stays the same.");
     }
     void DnsAgo() {
@@ -321,7 +337,7 @@ partial class MainForm {
     void DnsSample() { DnsFill(DnsPick.Public.Concat(new[] { DnsPick.Automatic(new[] { "192.168.1.1" }) }).ToArray()); dnsMs = new double[] { 14, 17, 26, 21, 29, 38, DnsPick.NoAnswer, 19 }; dnsFirst = "192.168.1.1"; dnsAt = DateTime.Now; DnsShow(); }
 
     void DnsTest() {
-        if (dnsBusy) return; dnsBusy = true; DnsShow(); string first = null; DnsProv[] all = null; double[] ms = null;
+        if (dnsBusy || profBusy) return; dnsBusy = true; DnsShow(); string first = null; DnsProv[] all = null; double[] ms = null;
         Bg(delegate {
             string[] router; DnsPick.Now(out first, out router);
             // A router that hands out one of the public servers would only be the same server twice.
@@ -329,18 +345,18 @@ partial class MainForm {
             ms = DnsPick.Measure(all); return "";
         }, delegate(string r) {
             dnsBusy = false; if (ms == null) { DnsShow(); SetStatus("Error: the DNS test failed. " + r); return; }
-            dnsFirst = first; dnsAt = DateTime.Now; if (all.Length != dnsAll.Length || !ReferenceEquals(all, dnsAll)) DnsFill(all); dnsMs = ms; DnsShow();
+            dnsFirst = first; dnsAt = DateTime.Now; if (!ReferenceEquals(all, dnsAll)) DnsFill(all); dnsMs = ms; DnsShow();
         });
     }
     void DnsChoose(DnsProv p) {
-        if (profBusy || p == null) return;
+        if (profBusy || dnsBusy || p == null) return;
         if (!License.Has(Edition.IsFree ? "tweaks_basic" : "apply_tweaks")) { NeedPro("Another DNS server"); return; }
         if (Settings.ReadOnly) { SetStatus("Read-only mode is on: turn it off in Settings to change the system."); return; }
         string note; if (!ConfirmOnUI(out note)) return;
         string was = Settings.Get("dns_pick", ""); Settings.Set("dns_pick", p.Key);
         DnsWork("Switching to " + p.Name + "...", delegate { DnsPick.Switch.Enable(); }, p.Auto ? "DNS is automatic now." : "DNS is " + p.Name + " now.", delegate { Settings.Set("dns_pick", was); }, note);
     }
-    void DnsUndo() { if (!profBusy && DnsPick.Switch.IsOn()) DnsWork("Putting your DNS servers back...", DnsPick.Switch.Disable, "DNS is back as it was.", null, null); }
+    void DnsUndo() { if (!profBusy && !dnsBusy && DnsPick.Switch.IsOn()) DnsWork("Putting your DNS servers back...", DnsPick.Switch.Disable, "DNS is back as it was.", null, null); }
     void DnsWork(string doing, Action work, string done, Action failed, string note) {
         profBusy = true; SetStatus(doing); DnsShow(); string first = dnsFirst;
         Bg(delegate {

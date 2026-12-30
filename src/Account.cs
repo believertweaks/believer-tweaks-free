@@ -13,10 +13,58 @@ class ApiResult {
     public string Error { get { return Json.ContainsKey("error") ? Convert.ToString(Json["error"]) : (Status == 0 ? "offline" : (Ok ? null : "http_" + Status)); } }
 }
 
+// A sign-in that ended on this PC. Its keys are only needed once more: to end it on the server too.
+class OldSession {
+    public string Access, Refresh;
+    public bool Gone;  // the next start of the app does not find it any more
+}
+
 static class Api {
     static JavaScriptSerializer J = new JavaScriptSerializer();
-    public static string Access, Refresh;
-    static readonly object RefreshLock = new object();
+    // The sign-in of this PC. Every sign-in has its own number: it stays while the keys are renewed and changes with a sign-in, a sign-out
+    // or when the server ends it. Whoever asked for something under an older number gets "session_changed", so a late answer or a second
+    // try never reaches the account that is signed in now. Changed only here, under SessionLock (never held during a request).
+    public static string Access { get; private set; }
+    public static string Refresh { get; private set; }
+    static volatile int login;
+    public static int Login { get { return login; } }
+    static readonly object SessionLock = new object(), RefreshLock = new object();
+    // The server said that this sign-in is over (not: it could not be reached). Comes on any thread.
+    public static Action Ended;
+
+    // A new sign-in: nothing of the account before it stays. Vault.Unsaved tells when Windows could not keep it.
+    public static int SignIn(string access, string refresh) {
+        lock (SessionLock) { login++; License.Reset(); Access = access; Refresh = refresh; Vault.SaveSession(); return login; }
+    }
+    // The sign-in kept from the last time.
+    public static int Resume(string refresh) { lock (SessionLock) { login++; Access = null; Refresh = refresh; return login; } }
+    // Ends this sign-in on this PC, with its profile and plan. null: it was not the current one any more.
+    public static OldSession End(int which) {
+        lock (SessionLock) {
+            if (which != login || (Access == null && Refresh == null)) return null;
+            OldSession o = new OldSession { Access = Access, Refresh = Refresh };
+            login++; Access = null; Refresh = null;
+            o.Gone = Vault.Clear(o.Refresh); License.Reset();
+            return o;
+        }
+    }
+    // Does something only while this sign-in is the current one.
+    public static bool While(int which, Action act) { lock (SessionLock) { if (which != login) return false; act(); return true; } }
+    public static void SaveAgain() { lock (SessionLock) { if (Refresh != null && Vault.Unsaved) Vault.SaveSession(); } }
+
+    // Ends a sign-in on the server. true: the server confirmed it, or had ended it before.
+    public static bool Revoke(OldSession o) {
+        lock (RefreshLock) {  // a renewal that is under way is finished first: it closes what it got by itself
+            if (o.Access != null && Send("POST", "/api/logout", null, o.Access).Ok) return true;
+            if (o.Refresh == null) return false;
+            ApiResult rr = Send("POST", "/api/refresh", new Dictionary<string, object> { { "refresh", o.Refresh } }, null);
+            if (Refused(rr)) return true;
+            return rr.Ok && S(rr.Json, "access").Length > 0 && Send("POST", "/api/logout", null, S(rr.Json, "access")).Ok;
+        }
+    }
+    static bool Refused(ApiResult r) { return r.Status == 401 && r.Error == "unauthorized"; }  // our server's own word, not that of a proxy on the way
+    static ApiResult Changed() { return new ApiResult { Status = 401, Json = new Dictionary<string, object> { { "error", "session_changed" } } }; }
+
     public static string Base {
         get {
             return ServerConfig.Url.TrimEnd('/');
@@ -34,35 +82,51 @@ static class Api {
     public static string S(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; }
     public static long L(Dictionary<string, object> d, string k) { long n; return long.TryParse(S(d, k), out n) ? n : 0; }
 
-    public static ApiResult Call(string method, string path, object body, bool auth) {
-        string previous = Refresh;
-        ApiResult r = Send(method, path, body, auth);
-        if (!auth || r.Status != 401 || previous == null) return r;
-        lock (RefreshLock) {
-            if (Refresh == null) return r;
-            if (Refresh == previous) {
-                ApiResult rr = Send("POST", "/api/refresh", new Dictionary<string, object> { { "refresh", previous } }, false);
-                if (Refresh != previous) return r;
-                if (!rr.Ok) {
-                    if (rr.Status == 401) { Access = null; Refresh = null; Vault.Clear(); }
-                    return r;
-                }
-                Access = S(rr.Json, "access");
-                Refresh = S(rr.Json, "refresh");
-                Vault.SaveSession();
-            }
+    public static ApiResult Call(string method, string path, object body, bool auth) { return Call(method, path, body, auth, Login); }
+
+    // which: the sign-in this is asked for (Api.Login at the moment of the click). A job with several requests passes the same one to all.
+    public static ApiResult Call(string method, string path, object body, bool auth, int which) {
+        if (!auth) return Send(method, path, body, null);
+        string access, refresh;
+        lock (SessionLock) { if (which != login || (Access == null && Refresh == null)) return Changed(); access = Access; refresh = Refresh; }  // without keys nothing is asked
+        ApiResult r = Send(method, path, body, access);
+        if (r.Status == 401 && refresh != null) {
+            ApiResult why = Renew(which, refresh, out access);
+            r = why ?? Send(method, path, body, access);
         }
-        return Send(method, path, body, auth);
+        return which == login ? r : Changed();
     }
 
-    static ApiResult Send(string method, string path, object body, bool auth) {
+    // New keys for the same sign-in. null: they are here; otherwise why not (no connection, a server error, or the sign-in is over).
+    static ApiResult Renew(int which, string old, out string access) {
+        access = null; bool over = false;
+        lock (RefreshLock) {
+            lock (SessionLock) {
+                if (which != login) return Changed();
+                if (Refresh != old) { access = Access; return null; }  // another request renewed them meanwhile
+            }
+            ApiResult rr = Send("POST", "/api/refresh", new Dictionary<string, object> { { "refresh", old } }, null);
+            string a = S(rr.Json, "access"), n = S(rr.Json, "refresh");
+            if (rr.Ok && a.Length > 0 && n.Length > 0) {
+                if (While(which, delegate { Access = a; Refresh = n; Vault.SaveSession(); })) { access = a; return null; }
+                Send("POST", "/api/logout", null, a);  // signed out meanwhile: the new keys are not left behind on the server
+                return Changed();
+            }
+            if (rr.Ok) return new ApiResult { Status = 502 };
+            if (!Refused(rr)) return rr;
+            over = End(which) != null;
+        }
+        Action ended = Ended; if (over && ended != null) ended();
+        return Changed();
+    }
+    static ApiResult Send(string method, string path, object body, string access) {
         ApiResult res = new ApiResult();
         try {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
             HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(Base + path);
             rq.AllowAutoRedirect = false;
             rq.Method = method; rq.Timeout = 15000; rq.ReadWriteTimeout = 15000; rq.UserAgent = "BelieverTweaks/" + AppInfo.Version; rq.ContentType = "application/json";
-            if (auth && Access != null) rq.Headers["Authorization"] = "Bearer " + Access;
+            if (access != null) rq.Headers["Authorization"] = "Bearer " + access;
             if (body != null) {
                 byte[] data = Encoding.UTF8.GetBytes(J.Serialize(body));
                 rq.ContentLength = data.Length;
@@ -98,19 +162,24 @@ static class Api {
     }
 
     // Human-readable explanation of an error: what happened and what to do.
+    // The server deletes an account only soon after a sign-in: an app that was left open is not enough.
+    public static bool NeedsFresh(ApiResult r) { return S(r.Json, "reason") == "reauth_required"; }
+
     public static string Explain(ApiResult r) {
         switch (r.Error) {
             case "offline": return "No connection to the server. Check your internet and try again. Your tweaks can still be reverted offline.";
             case "invalid_credentials": return "Wrong e-mail or password.";
-            case "expired": return "The sign-in took too long. Start it again.";
+            case "session_changed": return "This sign-in ended while the app was working. Sign in and try again.";
+            case "billing_unreachable": return "Your subscription could not be cancelled, so nothing was deleted. Try again in a minute.";
+            case "expired": return NeedsFresh(r) ? "This needs a sign-in from the last 10 minutes. Nothing was changed." : "The sign-in took too long. Start it again.";
             case "denied": return "Sign-in was cancelled in the browser. You can try again.";
             case "discord_error": return "Discord did not confirm the sign-in. Try again in a minute.";
-            case "discord_not_configured": return "Sign-in with Discord is not set up on the server yet.";
+            case "discord_not_configured": return "Sign-in is not available right now. Try again later.";
             case "invalid_nickname": return "Use 2-24 letters, digits, spaces, dots, dashes or underscores.";
             case "confirm_required": return "Type DELETE to confirm.";
             case "email_not_verified": return "Confirm your e-mail first: paste the code from the message we sent you and press Confirm.";
             case "too_many_attempts": return "Too many wrong attempts. Try again in " + Math.Max(1, Convert.ToInt32(L(r.Json, "retry_after") / 60)) + " min or reset your password.";
-            case "rate_limited": return "Too many requests. Please wait a few minutes.";
+            case "rate_limited": return L(r.Json, "retry_after") > 0 ? "Too many tries. Try again in " + Math.Max(1, (L(r.Json, "retry_after") + 59) / 60) + " min." : "Too many requests. Please wait a few minutes.";
             case "blocked": return "This account is blocked" + (S(r.Json, "reason").Length > 0 ? ": " + S(r.Json, "reason") : "") + ". Contact support.";
             case "device_limit": return "Your plan covers " + S(r.Json, "limit") + (S(r.Json, "limit") == "1" ? " PC" : " PCs") + " and every place is taken. Sign in to the Believer Tweaks app on this PC: it can move a place here.";
             case "device_not_active": return "This PC was signed out of your account. Sign out and sign in again.";
@@ -126,24 +195,59 @@ static class Api {
     }
 }
 
+// Small files that must never be half written: the new one is written beside the old one, swapped in whole and read back.
+static class SafeFile {
+    public static bool Write(string f, byte[] data) {
+        string tmp = f + ".new";
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            using (FileStream s = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { s.Write(data, 0, data.Length); s.Flush(true); }
+            if (!File.Exists(f)) File.Move(tmp, f);
+            else try { File.Replace(tmp, f, null); } catch (IOException) { File.Copy(tmp, f, true); File.Delete(tmp); }  // some disks can't swap
+            if (Same(File.ReadAllBytes(f), data)) return true;
+        } catch (Exception) { }  // full disk, no access, held by another program: the caller says so
+        Delete(tmp); return false;
+    }
+    static bool Same(byte[] a, byte[] b) { if (a.Length != b.Length) return false; for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
+    // true: the file is not there any more
+    public static bool Delete(string f) {
+        for (int i = 0; i < 3; i++) {
+            try { if (!File.Exists(f)) return true; File.SetAttributes(f, FileAttributes.Normal); File.Delete(f); } catch (Exception) { System.Threading.Thread.Sleep(40); }  // an antivirus holds a new file for a moment
+        }
+        return !File.Exists(f);
+    }
+}
+
 // The refresh token is stored encrypted for the current Windows user (DPAPI); passwords are never stored.
 static class Vault {
     static string FilePath { get { return Path.Combine(Store.Dir, "session.dat"); } }
     static readonly byte[] Ent = Encoding.UTF8.GetBytes("BelieverTweaks.session.v1");
-    public static void SaveSession() {
-        try {
-            if (Api.Refresh == null) { Clear(); return; }
-            Directory.CreateDirectory(Store.Dir);
-            File.WriteAllBytes(FilePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(Api.Refresh), Ent, DataProtectionScope.CurrentUser));
-        } catch { }
+    public static volatile bool Unsaved;  // signed in, but only until the app is closed
+    public static bool SaveSession() {
+        if (Api.Refresh == null) return Clear(null);
+        byte[] data = null;
+        try { data = ProtectedData.Protect(Encoding.UTF8.GetBytes(Api.Refresh), Ent, DataProtectionScope.CurrentUser); } catch (CryptographicException) { }
+        bool ok = data != null && SafeFile.Write(FilePath, data);
+        if (!ok) SafeFile.Delete(FilePath);  // what lies there is another sign-in, or keys the server does not take any more
+        Unsaved = !ok; return ok;
     }
     public static string LoadRefresh() {
-        try { return File.Exists(FilePath) ? Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Ent, DataProtectionScope.CurrentUser)) : null; }
-        catch { return null; }
+        try {
+            if (!File.Exists(FilePath)) return null;
+            string s = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(FilePath), Ent, DataProtectionScope.CurrentUser));
+            if (s.Length == 0) return null;
+            if (Settings.Get("signed_out", "") == Device.Sha256(s)) { SafeFile.Delete(FilePath); return null; }
+            return s;
+        } catch (Exception) { return null; }
     }
-    public static void Clear() { try { File.Delete(FilePath); } catch { } }
+    // true: the next start does not find this sign-in. A file that can't be deleted is noted as signed out (only a hash of its content).
+    public static bool Clear(string refresh) {
+        Unsaved = false; SafeFile.Delete(FilePath + ".new");
+        if (SafeFile.Delete(FilePath)) return true;
+        if (refresh == null) return false;
+        try { Settings.Set("signed_out", Device.Sha256(refresh)); return true; } catch (Exception) { return false; }
+    }
 }
-
 // Pseudonymous installation id: SHA-256 of a random GUID created on first start. No hardware serials are collected.
 static class Device {
     public static string Id {
@@ -160,6 +264,15 @@ static class Device {
             return sb.ToString();
         }
     }
+}
+
+// What the server said about the account. Signed in, but the plan could not be asked for, is not the same as "no plan".
+enum SyncState { Ok, SignedOut, Offline, Failed }
+class SyncResult {
+    public SyncState State = SyncState.Ok;
+    public string Text;   // what to tell the player: always when it is not Ok, sometimes with Ok too
+    public bool Profile;  // the name and the rest of the profile are here
+    public bool Ok { get { return State == SyncState.Ok; } }
 }
 
 static class License {
@@ -230,7 +343,17 @@ static class License {
 
     static string PermitFile { get { return Path.Combine(Store.Dir, "permit.json"); } }
 
-    public static void Reset() { Nickname = ""; DiscordName = ""; Member = true; RateOpen = false; Settings.Set("nick", ""); Plan = "free"; Features = new List<string>(); ProUntil = 0; PermitExp = 0; PermitIat = 0; Status = ""; try { File.Delete(PermitFile); } catch { } }
+    // Confirmed: the last answer of the server about this plan was read and verified. Problem: why not ("" = not asked yet).
+    public static volatile bool Confirmed;
+    public static volatile string Problem = "";
+
+    public static void KeepNick(string n) { Nickname = n; try { Settings.Set("nick", n); } catch (Exception) { } }  // a full disk must not stop a sign-in or a sign-out
+
+    public static bool Reset() {
+        Email = ""; DiscordName = ""; Member = true; RateOpen = false; KeepNick(""); Plan = "free"; Features = new List<string>(); ProUntil = 0; PermitExp = 0; PermitIat = 0; Status = "";
+        Confirmed = false; Problem = "";
+        return SafeFile.Delete(PermitFile);
+    }
 
     // Applies a permit received from the server (or read from disk). Returns false if the signature or device does not match.
     public static bool Apply(string payloadB64, string sigB64, string deviceId, string xml) {
@@ -243,8 +366,9 @@ static class License {
         return true;
     }
 
-    public static void SavePermit(string payloadB64, string sigB64) {
-        try { Directory.CreateDirectory(Store.Dir); File.WriteAllText(PermitFile, J.Serialize(new Dictionary<string, object> { { "payload", payloadB64 }, { "signature", sigB64 } })); } catch { }
+    // The permit before it stays when this fails: it is of the same account (Reset removes that of another one).
+    public static bool SavePermit(string payloadB64, string sigB64) {
+        return SafeFile.Write(PermitFile, new UTF8Encoding(false).GetBytes(J.Serialize(new Dictionary<string, object> { { "payload", payloadB64 }, { "signature", sigB64 } })));
     }
 
     public static void LoadCached() {
@@ -255,20 +379,32 @@ static class License {
         } catch { }
     }
 
-    // Online refresh: asks the server for the current state and a fresh signed permit. Returns null on success, otherwise an explanation.
-    public static string Sync() {
-        if (!Enforced) return null;
-        ApiResult me = Api.Call("GET", "/api/me", null, true);
-        if (me.Status == 0) return Api.Explain(me);
-        if (!me.Ok) return null; // not signed in
-        Email = Api.S(me.Json, "email"); Status = Api.S(me.Json, "subscription_status");
-        Nickname = Api.S(me.Json, "nickname"); DiscordName = Api.S(me.Json, "discord_name"); Member = Api.S(me.Json, "discord_member") != "False"; RateOpen = Api.S(me.Json, "rate_open") == "True";
-        Settings.Set("nick", Nickname);
-        ApiResult pr = Api.Call("POST", "/api/permit", new Dictionary<string, object>(), true);
-        if (!pr.Ok) return Api.Explain(pr);
-        string pl = Api.S(pr.Json, "payload"), sg = Api.S(pr.Json, "signature");
-        if (!Apply(pl, sg, Device.Id, PublicKeyXml)) return "The server permit could not be verified. Update the app or contact support.";
-        SavePermit(pl, sg); Touch();
-        return null;
+    // Online refresh for one sign-in (Api.Login at the moment it was asked for): the current state and a fresh signed permit.
+    public static SyncResult Sync(int which) {
+        if (!Enforced) return new SyncResult { Profile = true };
+        ApiResult me = Api.Call("GET", "/api/me", null, true, which);
+        if (!me.Ok) return Failed(which, me, false);
+        bool now = Api.While(which, delegate {
+            Email = Api.S(me.Json, "email"); Status = Api.S(me.Json, "subscription_status");
+            DiscordName = Api.S(me.Json, "discord_name"); Member = Api.S(me.Json, "discord_member") != "False"; RateOpen = Api.S(me.Json, "rate_open") == "True";
+            KeepNick(Api.S(me.Json, "nickname"));
+        });
+        ApiResult pr = now ? Api.Call("POST", "/api/permit", new Dictionary<string, object>(), true, which) : me;
+        if (now && !pr.Ok) return Failed(which, pr, true);
+        string pl = Api.S(pr.Json, "payload"), sg = Api.S(pr.Json, "signature"); bool good = false, kept = false;
+        now = now && Api.While(which, delegate {
+            good = Apply(pl, sg, Device.Id, PublicKeyXml); Confirmed = good;
+            if (good) { kept = SavePermit(pl, sg); Problem = ""; try { Touch(); } catch (Exception) { } }
+            else Problem = "The server permit could not be verified. Update the app or contact support.";
+        });
+        if (!now) return new SyncResult { State = SyncState.SignedOut, Text = "This sign-in is over." };
+        if (!good) return new SyncResult { State = SyncState.Failed, Text = Problem, Profile = true };
+        return new SyncResult { Profile = true, Text = kept ? null : "Windows could not save your plan for the time without internet. Is the disk full?" };
+    }
+
+    static SyncResult Failed(int which, ApiResult r, bool profile) {
+        string why = Api.Explain(r);
+        if (r.Error == "session_changed" || !Api.While(which, delegate { Confirmed = false; Problem = why; })) return new SyncResult { State = SyncState.SignedOut, Text = why };
+        return new SyncResult { State = r.Status == 0 ? SyncState.Offline : SyncState.Failed, Text = why, Profile = profile };
     }
 }

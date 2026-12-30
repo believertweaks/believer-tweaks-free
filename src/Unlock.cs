@@ -30,11 +30,12 @@ partial class MainForm {
             GoTo(Array.IndexOf(navKeys, "account")); SetStatus("Sign in with the account that has your plan first."); return;
         }
         unlockBusy = true; SetStatus("Checking your plan...");
-        string url = null, sha = null, ver = null;
+        string url = null, sha = null, ver = null; int login = Api.Login;
         Bg(delegate {
-            try { License.Sync(); } catch { }  // a plan bought a minute ago
-            if (!License.Has("apply_tweaks")) return "!This account has no Plus or Premium plan yet. If you just paid, wait a minute and press the button again.";
-            ApiResult r = Api.Call("GET", "/api/version?app=pro", null, true);
+            SyncResult s = License.Sync(login);  // a plan bought a minute ago
+            if (s.State == SyncState.SignedOut) return "!" + s.Text;
+            if (!License.Has("apply_tweaks")) return !s.Ok ? "!Your plan could not be checked, so nothing was installed. You don't need to pay again. " + s.Text : "!This account has no Plus or Premium plan yet. If you just paid, wait a minute and press the button again.";
+            ApiResult r = Api.Call("GET", "/api/version?app=pro", null, true, login);
             if (!r.Ok) return "!" + (r.Status == 0 ? "No connection to the server. Try again later." : Api.Explain(r));
             if (!Unlock.Offer(r.Json, License.PublicKeyXml, out url, out sha, out ver))
                 return "!The server sent no signed installer, so nothing was installed. Try again in a minute, or press \"Download the full app\" in Account.";

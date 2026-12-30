@@ -76,11 +76,17 @@ partial class MainForm {
     bool gateNew, gateMail = true; string loginWay = "";  // gateNew: "Create account" is chosen; gateMail: the server takes an e-mail and a password; loginWay: which page the browser opens
     Field gNick; ComboBox gMove; Button gMain; string gateView = "signin";
     Dictionary<string, object> moveInfo;  // the server's answer when the plan has no room: limit, devices, moves_left, next_move
-    string loginPoll, loginUrl; DateTime loginUntil; Timer loginTimer; bool loginBusy;
+    string loginPoll, loginUrl; Timer loginTimer; bool loginBusy;
+    // How long this sign-in works, as the server says, on a watch that a change of the Windows clock can't touch.
+    System.Diagnostics.Stopwatch loginWatch; TimeSpan loginLife;
+    bool LoginOver { get { return loginWatch == null || loginWatch.Elapsed > loginLife; } }
+    static int Within(long given, int usual, int least, int most) { return given == 0 ? usual : (int)Math.Max(least, Math.Min(most, given)); }  // 0: the server did not say
+    int loginTry, loginTaken;  // loginTry: the number of this attempt, an answer to an older one is thrown away; loginTaken: signed in by it, but its last step still runs
 
     bool GateNeeded { get { return License.Enforced && Api.Refresh == null; } }
 
     void BuildGate() {
+        Api.Ended = delegate { try { BeginInvoke((MethodInvoker)SessionEnded); } catch (InvalidOperationException) { } };  // no window yet: StartBackground looks by itself
         gate = new GatePanel(); gate.SetBounds(0, 0, WinW, WinH); gate.Visible = false; gate.MouseDown += Drag; Controls.Add(gate);
         // brand side (the logo is painted by GatePanel)
         Lbl(gate, "Believer Tweaks", Theme.Head, Theme.Text, 102, 48, 300, 24).BackColor = Color.Transparent;
@@ -130,8 +136,8 @@ partial class MainForm {
 
     List<Control> gateLinks = new List<Control>();
 
-    void GateShow(string view) {
-        gateView = view; gateMsg.Text = ""; gateMsg.ForeColor = Theme.Warn; gMain.Enabled = gDiscord.Enabled = true;
+    void GateShow(string view) {  // the message has two lines, while waiting five: a whole address must fit
+        gateView = view; gateMsg.Text = ""; gateMsg.ForeColor = Theme.Warn; gateMsg.Height = (gateMsg.Font.Height + 1) * (view == "waiting" ? 5 : 2) + 2; gMain.Enabled = gDiscord.Enabled = true;
         bool pick = view == "signin"; gateTabs.Visible = gDiscord.Visible = pick; gFace.Visible = view == "nick";
         ((AButton)gMain).Glyph = pick ? "mail" : ""; ((AButton)gMain).SetBase(pick ? Theme.CardHi : Theme.Accent, Theme.Hover(!pick));
         foreach (Control c in gateLinks) { gateForm.Controls.Remove(c); c.Dispose(); } gateLinks.Clear();
@@ -143,8 +149,8 @@ partial class MainForm {
                 gateSub.Text = "A page opened in your browser. Check that it shows the same code, then continue there.";
                 gateWait.Text = "Waiting for your browser...";
                 gMain.Visible = false; y = 240;
-                gateLinks.Add(LinkLike(gateForm, "Open the page again", 0, y, 200, delegate { if (loginUrl != null && !OpenLoginUrl(LoginPage)) GateError("Could not open the browser. Open this address yourself: " + loginUrl); }));
-                gateLinks.Add(LinkLike(gateForm, "Cancel", 240, y, 200, delegate { LoginStop(); GateShow("signin"); }));
+                gateLinks.Add(LinkLike(gateForm, "Open the page again", 0, y, 200, delegate { if (loginUrl != null) LoginOpen(); }));
+                gateLinks.Add(LinkLike(gateForm, "Cancel", 240, y, 200, delegate { LoginCancel(); GateShow("signin"); }));
                 ((Label)gateLinks[1]).TextAlign = ContentAlignment.MiddleRight;
                 gateMsg.Location = new Point(0, y + 34);
                 break;
@@ -178,14 +184,14 @@ partial class MainForm {
     void ShowGate(bool create) {
         if (gate == null) return; gateNew = create;
         if (xr != null) xr.Visible = false;  // 4.0: the X-Ray waits for the sign-in (XRayNeeded)
-        LoginStop(); SetFull(false, false);  // the sign-in screen is laid out for the normal size
+        LoginCancel(); SetFull(false, false);  // the sign-in screen is laid out for the normal size
         GateShow("signin"); gate.Visible = true; gate.BringToFront();
         // the public version info tells whether the server is reachable and carries the Discord invite
         bool mail = true;
         Bg(delegate { ApiResult r = Api.Call("GET", "/api/version?app=" + Edition.Id, null, false); mail = !r.Ok || Api.S(r.Json, "email_login") != "False"; return r.Status == 0 ? "offline" : r.Ok ? "ok" + Api.S(r.Json, "discord") : ""; }, delegate(string s) {
             if (s.StartsWith("ok")) SetInvite(s.Substring(2));
-            if (mail != gateMail) { gateMail = mail; if (gateView == "signin" && gDiscord.Enabled) GateShow("signin"); }
-            if (s == "offline" && gateView == "signin") { gateMsg.ForeColor = Theme.Warn; gateMsg.Text = "No connection to the server. Check your internet. Reverting changes works offline (bottom left)."; }
+            if (mail != gateMail) { gateMail = mail; if (gateView == "signin" && gDiscord.Enabled) { string said = gateMsg.Text; GateShow("signin"); gateMsg.Text = said; } }
+            if (s == "offline" && gateView == "signin" && gateMsg.Text.Length == 0) { gateMsg.ForeColor = Theme.Warn; gateMsg.Text = "No connection to the server. Check your internet. Reverting changes works offline (bottom left)."; }
         });
     }
 
@@ -209,8 +215,8 @@ partial class MainForm {
 
     void NoProRefresh() {
         GateBusy(true, "Checking your plan...");
-        Bg(delegate { return License.Sync(); }, delegate(string m) {
-            if (NoProNeeded) { GateError(m ?? "No active Plus or Premium plan found. If you just paid, wait a minute and try again."); return; }
+        SyncBg(delegate(SyncResult r) {
+            if (NoProNeeded) { GateShow("nopro"); GateError(r.Text ?? "No active Plus or Premium plan found. If you just paid, wait a minute and try again."); return; }
             HideGate(); SetStatus(License.TierName + " is active. Welcome, " + DisplayName() + ".");
         });
     }
@@ -230,7 +236,7 @@ partial class MainForm {
         if (!gMain.Enabled || !gMain.Visible) return;
         if (gateView == "nick") { GateSaveNick(); return; }
         if (gateView == "move") { GateMove(); return; }
-        if (gateView == "nopro") { OpenCheckout(); return; }
+        if (gateView == "nopro") { if (License.Confirmed) OpenCheckout(); else NoProRefresh(); return; }
         LoginStart(gateNew ? "signup" : "signin");
     }
 
@@ -239,57 +245,96 @@ partial class MainForm {
 
     // way: discord, signup or signin. The page shows the code of this sign-in first in every case; a server that does not know the word shows all ways.
     string LoginPage { get { return loginUrl + "&way=" + loginWay; } }
+    // The address works once and only for this sign-in: it is shown here, and never written to a file or a report.
+    void LoginOpen() { if (!OpenLoginUrl(LoginPage)) GateError("Could not open the browser. Open this address yourself: " + LoginPage); }
     void LoginStart(string way) {
-        loginWay = way;
+        LoginCancel(); loginWay = way; int mine = loginTry; ApiResult r = null; System.Diagnostics.Stopwatch watch = null;
         GateBusy(true, "Opening the browser...");
         Bg(delegate {
-            ApiResult r = Api.Call("POST", "/api/discord/start", Body("device_id", Device.Id, "device_name", Environment.MachineName), false);
-            if (!r.Ok) return "!" + Api.Explain(r);
+            r = Api.Call("POST", "/api/discord/start", Body("device_id", Device.Id, "device_name", Environment.MachineName), false);
+            watch = System.Diagnostics.Stopwatch.StartNew();
+            return r.Ok ? null : Api.Explain(r);
+        }, delegate(string wrong) {
+            if (mine != loginTry) return;  // cancelled, or started again
+            if (wrong != null) { GateError(wrong); return; }
             loginPoll = Api.S(r.Json, "poll"); loginUrl = Api.S(r.Json, "url");
-            return Api.S(r.Json, "code");
-        }, delegate(string code) {
-            if (code.StartsWith("!")) { GateError(code.Substring(1)); return; }
-            gateCode.Text = code; loginUntil = DateTime.Now.AddMinutes(10);
+            gateCode.Text = Api.S(r.Json, "code");
+            loginWatch = watch; loginLife = TimeSpan.FromSeconds(Within(Api.L(r.Json, "expires_in"), 600, 60, 1800)); loginTimer.Interval = 1000 * Within(Api.L(r.Json, "interval"), 2, 2, 15);
             GateShow("waiting");
-            if (!LoginNoBrowser && !OpenLoginUrl(LoginPage)) GateError("Could not open the browser. Open this address yourself: " + loginUrl);
+            if (!LoginNoBrowser) LoginOpen();
             loginTimer.Start();
         });
     }
 
-    void LoginStop() { if (loginTimer != null) loginTimer.Stop(); loginPoll = null; loginBusy = false; }
-
+    // This attempt is over: whatever still comes for it is thrown away.
+    void LoginStop() { if (loginTimer != null) loginTimer.Stop(); loginTry++; loginTaken = 0; loginPoll = null; loginBusy = false; }
+    // Given up by the player. When the keys are here already, the sign-in is ended again, on the server too.
+    void LoginCancel() {
+        int taken = loginTaken; LoginStop(); if (taken == 0) return;
+        OldSession o = Api.End(taken); if (o != null) { AccountGone(); Bg(delegate { Api.Revoke(o); return null; }, delegate(string m) { }); }
+    }
     void LoginPoll() {
         if (loginPoll == null || loginBusy) return;
-        if (DateTime.Now > loginUntil) { LoginStop(); GateShow("signin"); GateError(Api.Explain(new ApiResult { Status = 410, Json = new Dictionary<string, object> { { "error", "expired" } } })); return; }
+        if (LoginOver) { LoginStop(); GateShow("signin"); GateError(Api.Explain(new ApiResult { Status = 410, Json = new Dictionary<string, object> { { "error", "expired" } } })); return; }
         LoginAsk(0);
     }
 
     // Asks whether the sign-in is finished. replace: the PC that gives up its place for this one (0 = none).
     void LoginAsk(long replace) {
-        loginBusy = true; string poll = loginPoll; Dictionary<string, object> full = null;
+        loginBusy = true; int mine = loginTry; string poll = loginPoll; ApiResult r = null;
         Bg(delegate {
             Dictionary<string, object> b = Body("poll", poll); if (replace > 0) b["replace"] = replace;
-            ApiResult r = Api.Call("POST", "/api/discord/poll", b, false);
-            if (r.Status == 0) return replace > 0 ? "!" + Api.Explain(r) : "wait";  // network hiccup: keep waiting
-            if (r.Ok && Api.S(r.Json, "status") == "pending") return "wait";
-            if (r.Error == "device_limit" && r.Json.ContainsKey("moves_left")) { full = r.Json; return "full"; }
-            if (!r.Ok) return "!" + Api.Explain(r);
-            Api.Access = Api.S(r.Json, "access"); Api.Refresh = Api.S(r.Json, "refresh"); Vault.SaveSession();
-            string s = License.Sync(); return s == null ? "ok" : "ok!" + s;
+            r = Api.Call("POST", "/api/discord/poll", b, false);
+            // no connection, a server that restarts, or too many questions: this sign-in is not over because of that, keep waiting
+            if (r.Status == 0 || r.Status >= 500 || r.Status == 429) return replace > 0 ? "retry" : "wait";
+            if (r.Ok) return Api.S(r.Json, "status") == "pending" ? "wait" : "in";
+            return r.Error == "device_limit" && r.Json.ContainsKey("moves_left") ? "full" : "no";
         }, delegate(string m) {
+            if (mine != loginTry) {  // cancelled meanwhile: the keys that came too late are never written down, and the server closes them
+                if (m == "in") { OldSession late = new OldSession { Access = Api.S(r.Json, "access"), Refresh = Api.S(r.Json, "refresh") }; Bg(delegate { Api.Revoke(late); return null; }, delegate(string x) { }); }
+                return;
+            }
+            if (m == "in" && Api.S(r.Json, "access").Length > 0 && Api.S(r.Json, "refresh").Length > 0) { LoginTake(r); return; }  // loginBusy stays on
             loginBusy = false;
-            if (poll != loginPoll) return;  // cancelled meanwhile
-            if (m == "wait") return;
-            if (m == "full") { loginTimer.Stop(); moveInfo = full; GateShow("move"); return; }  // loginPoll stays: the same sign-in is used for the move
-            if (replace > 0 && m.StartsWith("!No connection")) { GateError(m.Substring(1)); return; }  // the move can be tried again
-            LoginStop();
-            if (m.StartsWith("!")) { GateShow("signin"); GateError(m.Substring(1)); return; }
-            if (m.Length > 2) SetStatus(m.Substring(3));
-            if (License.Nickname.Length == 0) { gNick.Text = License.DiscordName; GateShow("nick"); gNick.SelectAll(); return; }
-            HideGate(); SetStatus("Signed in as " + License.Nickname + ".");
+            if (m == "wait") { if (r.Status == 429) loginTimer.Interval = Math.Min(15000, loginTimer.Interval * 2); return; }
+            if (m == "retry") { GateError(Api.Explain(r)); return; }  // the move can be tried again
+            if (m == "full") { loginTimer.Stop(); moveInfo = r.Json; GateShow("move"); return; }  // loginPoll stays: the same sign-in is used for the move
+            LoginStop(); GateShow("signin"); GateError(m == "no" ? Api.Explain(r) : "The sign-in did not work. Start it again.");
         });
     }
 
+    // The keys are here and the attempt still counts: from now on this account is the one of this PC. Its profile and plan come next.
+    void LoginTake(ApiResult keys) {
+        loginTimer.Stop(); int mine = loginTry;
+        int login = Api.SignIn(Api.S(keys.Json, "access"), Api.S(keys.Json, "refresh")); loginTaken = login; AccountGone();
+        gateWait.Text = "Signing you in...";
+        SyncResult s = null;
+        Bg(delegate { s = License.Sync(login); return null; }, delegate(string wrong) {
+            if (mine != loginTry) return;  // cancelled: LoginCancel ended it
+            LoginStop();
+            if (login != Api.Login) { GateShow("signin"); GateError("The server ended this sign-in. Start it again."); return; }
+            if (s != null && s.Profile && License.Nickname.Length == 0) { gNick.Text = License.DiscordName; GateShow("nick"); gNick.SelectAll(); if (s.Text != null) SetStatus(s.Text); return; }
+            HideGate();
+            SetStatus(s == null || !s.Ok ? "You are signed in, but your plan could not be loaded. The app looks again by itself. " + (s == null ? "" : s.Text)
+                : s.Text ?? "Signed in as " + License.Nickname + ".");
+        });
+    }
+
+    // The server ended the sign-in (signed out from another PC, removed, too old): nothing of the account stays on the screen.
+    void SessionEnded() {
+        if (!GateNeeded || IsDisposed) return;  // signed in again meanwhile
+        AccountGone(); RefreshAccountView(); RefreshToggles();
+        if (gate.Visible && (gateView == "signin" || gateView == "waiting" || gateView == "move")) return;  // already at it
+        ShowGate(false); GateError("You were signed out of this account. Sign in again to go on. Your changes can be undone without an account.");
+    }
+
+    // Asks for the profile and the plan of the current sign-in. done runs only while it is still the current one.
+    void SyncBg(Action<SyncResult> done) {
+        int login = Api.Login; SyncResult r = null;
+        Bg(delegate { r = License.Sync(login); return null; }, delegate(string wrong) {
+            if (login == Api.Login && r != null && r.State != SyncState.SignedOut) done(r);
+        });
+    }
     // ---- the plan has no room for this PC: after a Windows reinstall or with a new PC nobody can sign out on the old one any more
     static string PcName(Dictionary<string, object> d) { string n = Api.S(d, "name"); if (n.Length == 0) n = "another PC"; return n.Length > 24 ? n.Substring(0, 23) + "\u2026" : n; }
     static string Day(long ts) { return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(ts).ToLocalTime().ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture); }
@@ -310,13 +355,13 @@ partial class MainForm {
         gMain.Visible = can; gMain.Text = "Use this PC instead"; gMain.Location = new Point(0, y);
         gateMsg.Location = new Point(0, y + 60); gateMsg.ForeColor = Theme.Dim; gateMsg.Text = can ? "Windows reinstalled or a new PC? Your place can move " + (left == 1 ? "once more" : left + " more times") + " in 30 days." : "";
         int ly = can ? y + 104 : y;
-        gateLinks.Add(LinkLike(gateForm, "Use another account", 0, ly, 240, delegate { LoginStop(); GateShow("signin"); }));
+        gateLinks.Add(LinkLike(gateForm, "Use another account", 0, ly, 240, delegate { LoginCancel(); GateShow("signin"); }));
         if (!can) gateLinks.Add(LinkLike(gateForm, "Ask for help in our Discord", 0, ly + 30, 240, delegate { OpenInvite(); }));
     }
 
     void GateMove() {
         List<Dictionary<string, object>> dv = MoveDevices(moveInfo); int i = dv.Count > 1 ? gMove.SelectedIndex : 0;
-        if (loginPoll == null || DateTime.Now > loginUntil) { LoginStop(); GateShow("signin"); GateError("The sign-in took too long. Start it again."); return; }
+        if (loginPoll == null || LoginOver) { LoginStop(); GateShow("signin"); GateError("The sign-in took too long. Start it again."); return; }
         if (loginBusy || i < 0 || i >= dv.Count) return;
         GateBusy(true, "Moving your place to this PC..."); LoginAsk(Api.L(dv[i], "id"));
     }
@@ -325,7 +370,7 @@ partial class MainForm {
         string n = gNick.Text.Trim();
         if (n.Length < 2) { GateError("Use at least 2 characters."); return; }
         GateBusy(true, "Saving...");
-        Bg(delegate { ApiResult r = Api.Call("POST", "/api/me/nickname", Body("nickname", n), true); if (!r.Ok) return Api.Explain(r); License.Nickname = Api.S(r.Json, "nickname"); Settings.Set("nick", License.Nickname); return null; },
-           delegate(string m) { if (m != null) { GateError(m); return; } HideGate(); SetStatus("Welcome, " + License.Nickname + "."); });
+        int login = Api.Login;
+        Bg(delegate { return SendNick(login, n); }, delegate(string m) { if (login != Api.Login) return; if (m != null) { GateError(m); return; } HideGate(); SetStatus("Welcome, " + License.Nickname + "."); });
     }
 }
