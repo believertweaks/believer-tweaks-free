@@ -96,13 +96,15 @@ partial class MainForm {
     }
 
     void SaveRescue() {
-        int n, other; string text = Rescue.RegFile(Store.Load(Store.BackupFile), out n, out other);
-        if (n == 0) { SetStatus("Nothing to save yet: no registry value was changed."); return; }
+        // a double click writes the whole file, so a value the app has no note of stays out
+        Dictionary<string, string> all = Store.Load(Store.BackupFile), own = all.Where(k => UndoSeals.Fine(k.Key, k.Value)).ToDictionary(k => k.Key, k => k.Value); int left = all.Count - own.Count;
+        int n, other; string text = Rescue.RegFile(own, out n, out other);
+        if (n == 0) { SetStatus(left > 0 ? "Nothing to save: the app has no note of the " + left + " saved value(s). Undo them one by one." : "Nothing to save yet: no registry value was changed."); return; }
         using (SaveFileDialog d = new SaveFileDialog()) {
             d.Filter = "Registry file (*.reg)|*.reg"; d.FileName = "Believer_rescue_" + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".reg";
             d.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             if (d.ShowDialog(this) != DialogResult.OK) return;
-            try { File.WriteAllText(d.FileName, text, Encoding.Unicode); SetStatus("Saved: rescue file with " + n + " original value(s)."); } catch (Exception ex) { SetStatus("Error: " + ex.Message); }
+            try { File.WriteAllText(d.FileName, text, Encoding.Unicode); SetStatus("Saved: rescue file with " + n + " original value(s)." + (left > 0 ? " Left out: " + left + " the app has no note of. Undo them one by one." : "")); } catch (Exception ex) { SetStatus("Error: " + ex.Message); }
         }
     }
 }

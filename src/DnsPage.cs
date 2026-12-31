@@ -136,7 +136,7 @@ static class DnsPick {
         return r;
     }
     static string[] SavedServers(string path) {
-        string v; if (!Store.Load(Store.BackupFile).TryGetValue("HKLM|" + path + "|" + Val, out v)) return A();
+        string v; if (!Store.Load(Store.BackupFile).TryGetValue("HKLM|" + path + "|" + Val, out v)) return A(); UndoSeals.Need("HKLM|" + path + "|" + Val, v);
         string[] p = v.Split('\t'); return p[0] == "1" && p.Length > 2 ? Split(Encoding.UTF8.GetString(Convert.FromBase64String(p[2]))) : A();
     }
 
@@ -213,7 +213,7 @@ static class DnsPick {
         try {
             Cards = delegate { return new List<DnsCard> { new DnsCard { Id = "{A}", Index = 7, V6 = true } }; }; IndexOf = delegate { return 7; };
             Read = delegate(string p, string n) { string v; return reg.TryGetValue(p, out v) ? v : null; }; Flush = delegate { };
-            Save = delegate(string p) { var m = Store.Load(Store.BackupFile); string k = "HKLM|" + p + "|" + Val; if (m.ContainsKey(k)) return; m[k] = "1\tString\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(reg[p])); Store.Save(Store.BackupFile, m); };
+            Save = delegate(string p) { var m = Store.Load(Store.BackupFile); string k = "HKLM|" + p + "|" + Val; if (m.ContainsKey(k)) return; m[k] = "1\tString\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(reg[p])); UndoSeals.Seal(k, m[k]); Store.Save(Store.BackupFile, m); };
             PutBack = delegate(string p) { string[] s = SavedServers(p); var m = Store.Load(Store.BackupFile); m.Remove("HKLM|" + p + "|" + Val); Store.Save(Store.BackupFile, m); reg[p] = string.Join(",", s); };
             Live = delegate { return Split(reg[p4]); };
             Netsh = delegate(string c) {

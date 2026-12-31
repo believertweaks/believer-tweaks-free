@@ -725,6 +725,49 @@ static class SelfTest {
                 Check("notice: goes away after a minute, waits while the mouse is on it, and asks again next time", stays && !un.Visible && Settings.Get("upd_note_seen", "") == wasSeen, null);
                 Check("test runs never change sign-in tasks", SignInTask.DevRun && SignInTask.Set("BelieverTweaksSelfTest", "<x/>") != null && !SignInTask.Exists("BelieverTweaksSelfTest"), null);
             });
+            Guard("undo marks", delegate {
+                // The files for undo can be changed by any program of the user. A policy key of the user stands for everything only an administrator may write.
+                string pol = TestKey + @"\Policies\Marks", all = TestKey + @"\Free"; Func<string, string, string> line = (kind, data) => "1\t" + kind + "\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(data));
+                Action<string, string> plant = delegate(string k, string v) { var m = Store.Load(Store.BackupFile); m[k] = v; Store.Save(Store.BackupFile, m); };
+                Func<Action, bool> doubt = delegate(Action a) { try { a(); return false; } catch (UndoDoubt) { return true; } };
+                RegistryHive hive = UndoSeals.Hive; string root = UndoSeals.Root; Func<string, bool> ask = UndoSeals.Ask; Dictionary<string, string> before = Store.Load(Store.BackupFile);
+                Tweak t = new Tweak("zz_marks", "x", "Made-up marks", "Test.", false, false).Dw("HKCU", pol, "Own", 1);
+                try {
+                    UndoSeals.Hive = RegistryHive.CurrentUser; UndoSeals.Root = TestKey + @"\Seals"; UndoSeals.Ask = null; Store.Save(Store.BackupFile, new Dictionary<string, string>());
+                    plant("HKCU|" + pol + "|Old", line("DWord", "5")); plant("HKLM|SOFTWARE\\Evil|Run", line("String", "bad.exe")); Tweaks.All.Add(new Tweak("zz_marks_old", "x", "Made-up old", "Test.", false, false).Dw("HKCU", pol, "Old", 1));
+                    UndoSeals.First();
+                    Check("undo marks: values of an older version still go back, if the app has a setting for them", UndoSeals.Fine("HKCU|" + pol + "|Old", line("DWord", "5")) && !UndoSeals.Fine("HKCU|" + pol + "|Old", line("DWord", "6")) && !UndoSeals.Fine("HKLM|SOFTWARE\\Evil|Run", line("String", "bad.exe")), null);
+                    plant("HKCU|" + pol + "|Late", line("DWord", "5")); UndoSeals.First();
+                    Check("undo marks: only the first start trusts what is there", !UndoSeals.Fine("HKCU|" + pol + "|Late", line("DWord", "5")), null);
+
+                    Reg.Set("HKCU", pol, "Own", 3, RegistryValueKind.DWord); t.Enable(); bool on = Reg.Read("HKCU", pol, "Own") == "1"; t.Disable();
+                    Check("undo marks: a value the app saved goes back without a question", on && Reg.Read("HKCU", pol, "Own") == "3" && !t.IsOn(), Reg.Read("HKCU", pol, "Own"));
+
+                    t.Enable(); plant("HKCU|" + pol + "|Own", line("DWord", "77")); bool stopped = doubt(t.Disable);
+                    Check("undo marks: a changed value is not put back by itself and nothing is lost", stopped && Reg.Read("HKCU", pol, "Own") == "1" && t.IsOn() && Store.Load(Store.BackupFile).ContainsKey("HKCU|" + pol + "|Own"), Reg.Read("HKCU", pol, "Own"));
+                    string said = null; int times = 0; UndoSeals.Ask = delegate(string s) { said = s; times++; return false; }; bool no = doubt(t.Disable) && Reg.Read("HKCU", pol, "Own") == "1" && times == 1;
+                    UndoSeals.Ask = delegate(string s) { times++; return true; }; t.Disable();
+                    Check("undo marks: the question shows address and value, No keeps it, Yes puts it back", no && times == 2 && said.Contains(pol + "\\Own: 77") && said.Contains("Made-up marks") && Reg.Read("HKCU", pol, "Own") == "77" && !t.IsOn(), said);
+
+                    // a switch-on "cut short" that never was: files made by another program, worked off at the start without a click
+                    UndoSeals.Ask = null; plant("HKCU|" + pol + "|Start", line("DWord", "9")); Interrupted.Begin("zz_never", "op1"); Journal.Add("zz_never", "HKCU|" + pol + "|Start", null, "1", "pending", "op1");
+                    Interrupted.Report = null; Interrupted.Finish(); Check("undo marks: made-up files change nothing at the start", Reg.Read("HKCU", pol, "Start") == null && Interrupted.Report != null, Reg.Read("HKCU", pol, "Start")); Interrupted.End("zz_never"); Interrupted.Report = null;
+
+                    plant("HKCU|" + all + "|A", line("DWord", "4")); Reg.Restore("HKCU", all, "A"); Check("undo marks: the user's own values need no mark", Reg.Read("HKCU", all, "A") == "4", null);
+                    foreach (string k in new[] { "hyperv", "boot_nx", "dns_7" }) plant(k, "off} x"); Func<string, string> rule = k => k + UndoSeals.Fine(k, "off} x"); Check("undo marks: start options and DNS need one too", rule("hyperv") == "hypervFalse" && rule("boot_nx") == "boot_nxFalse" && rule("dns_7") == "dns_7False", null);
+                    Check("undo marks: a start option is one plain word", Leftovers.BootWord("AlwaysOff") && Leftovers.BootWord("") && !Leftovers.BootWord("1 testsigning on") && !Leftovers.BootWord("1\n"), null);
+
+                    List<string> open = UndoSeals.Rules().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.RegistryAccessRule>().Select(r => r.IdentityReference.Value).OrderBy(x => x).ToList();
+                    Check("undo marks: only administrators and Windows can write them", open.SequenceEqual(new[] { "S-1-5-18", "S-1-5-32-544" }) && UndoSeals.Rules().AreAccessRulesProtected && UndoSeals.Rules().GetOwner(typeof(System.Security.Principal.SecurityIdentifier)).Value == "S-1-5-32-544", string.Join(", ", open.ToArray()));
+                    UndoSeals.Clear(); using (RegistryKey k = Registry.CurrentUser.OpenSubKey(TestKey + @"\Seals")) Check("undo marks: nothing is left after the uninstaller", k == null, null);
+                    UndoSeals.Hive = RegistryHive.LocalMachine; UndoSeals.Root = @"SOFTWARE\BelieverTweaksSelfTest"; UndoSeals.Seal("HKLM|a|b", "0\t\t");
+                    using (RegistryKey m = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)) using (RegistryKey k = m.OpenSubKey(UndoSeals.Root)) Check("undo marks: a test run keeps them in memory", k == null && UndoSeals.Fine("HKLM|a|b", "0\t\t"), null);
+                } finally {
+                    UndoSeals.Hive = RegistryHive.CurrentUser; UndoSeals.Root = TestKey + @"\Seals"; try { UndoSeals.Clear(); } catch { }
+                    UndoSeals.Hive = hive; UndoSeals.Root = root; UndoSeals.Ask = ask; Tweaks.All.RemoveAll(x => x.Id == "zz_marks_old"); Store.Save(Store.BackupFile, before);
+                    var s = Store.Load(Store.StateFile); if (s.Remove("zz_marks")) Store.Save(Store.StateFile, s);
+                }
+            });
             Guard("leftovers", delegate {
                 Dictionary<string, string> b = Leftovers.ParseBoot("Windows Boot Loader\r\n-------------------\r\nidentifier              {current}\r\ndescription             Windows 11\r\nuseplatformclock        Yes\r\nnx                      OptIn\r\n");
                 Check("leftovers: start options are read", b["useplatformclock"] == "Yes" && b["NX"] == "OptIn" && b["description"] == "Windows 11", null);

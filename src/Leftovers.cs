@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 class Leftover {
-    public Tweak Fix; public string Why; public Func<string> Found;  // Found: the odd value in plain words, or null when it is fine
+    public Tweak Fix; public string Why; public string Hive, Path, Name; public RegistryValueKind Kind; public Func<string> Found;  // Hive, Path, Name: its registry value (none for a start option). Found: the odd value in plain words, or null when it is fine
     public string Now() { try { return Found(); } catch { return null; } }
 }
 
@@ -70,7 +70,7 @@ static class Leftovers {
 
     // good == null: Windows has no such value, so the repair removes it.
     internal static void Add(List<Leftover> r, string id, string title, string why, string hive, string path, string name, object good, RegistryValueKind kind, Func<string, string> odd) {
-        Leftover l = new Leftover(); l.Why = why; l.Found = delegate { return odd(Reg.Read(hive, path, name)); };
+        Leftover l = new Leftover(); l.Why = why; l.Hive = hive; l.Path = path; l.Name = name; l.Kind = kind; l.Found = delegate { return odd(Reg.Read(hive, path, name)); };
         l.Fix = new Tweak("lo_" + id, "system", title, why, false, true).With(delegate {
             Reg.Save(hive, path, name);
             if (good == null) Reg.Delete(hive, path, name); else Reg.Set(hive, path, name, good, kind);
@@ -88,16 +88,19 @@ static class Leftovers {
         foreach (Match m in Regex.Matches(text ?? "", @"^([a-z]+)[ \t]+(\S.*?)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)) d[m.Groups[1].Value] = m.Groups[2].Value;
         return d;
     }
+    // One plain word or number: it becomes part of a command.
+    internal static bool BootWord(string v) { return Regex.IsMatch(v, @"^[A-Za-z0-9]{0,32}\z"); }
     static string BootValue(string name) { if (boot == null) boot = ParseBoot(Sys.Run("bcdedit.exe", "/enum {current}")); string v; return boot.TryGetValue(name, out v) ? v : null; }
     static void Boot(List<Leftover> r, string name, string title, string why, Func<string, string> odd, string good = null) {
         Leftover l = new Leftover(); l.Why = why; l.Found = delegate { string v = BootValue(name); return v == null ? null : odd(v); };
         l.Fix = new Tweak("lo_boot_" + name, "system", title, why, false, true).With(delegate {
             boot = null; string was = BootValue(name); Dictionary<string, string> b = Store.Load(Store.BackupFile);
-            if (!b.ContainsKey("boot_" + name)) { b["boot_" + name] = was ?? ""; Store.Save(Store.BackupFile, b); }
+            if (!b.ContainsKey("boot_" + name)) { b["boot_" + name] = was ?? ""; UndoSeals.Seal("boot_" + name, b["boot_" + name]); Store.Save(Store.BackupFile, b); }
             Sys.Run("bcdedit.exe", good == null ? "/deletevalue {current} " + name : "/set {current} " + name + " " + good); boot = null;
             string now = BootValue(name); if (now != null && odd(now) != null) throw new Exception("Windows did not accept the start option (is BitLocker or a policy locking it?)");
         }, delegate {
-            Dictionary<string, string> b = Store.Load(Store.BackupFile); string was; if (!b.TryGetValue("boot_" + name, out was)) return;
+            Dictionary<string, string> b = Store.Load(Store.BackupFile); string was; if (!b.TryGetValue("boot_" + name, out was)) return; UndoSeals.Need("boot_" + name, was);
+            if (!BootWord(was)) throw new Exception("The saved start option is damaged. Nothing was changed.");
             Sys.Run("bcdedit.exe", was.Length == 0 ? "/deletevalue {current} " + name : "/set {current} " + name + " " + was); boot = null;
             b = Store.Load(Store.BackupFile); b.Remove("boot_" + name); Store.Save(Store.BackupFile, b);
         }).Does("bcdedit: " + name + (good == null ? " is removed (the Windows standard)." : " is set to " + good + ".")); r.Add(l);

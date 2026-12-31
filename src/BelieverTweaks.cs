@@ -266,11 +266,12 @@ static class Reg {
         using (RegistryKey b = Base(hive)) using (RegistryKey k = b.OpenSubKey(path)) {
             if (k != null) { object o = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames); if (o != null) v = "1\t" + k.GetValueKind(name) + "\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Text(o))); }
         }
-        map[key] = v; Store.Save(Store.BackupFile, map);
+        UndoSeals.Seal(key, v); map[key] = v; Store.Save(Store.BackupFile, map);
     }
     public static void Restore(string hive, string path, string name, bool keepBackup = false) {
         Dictionary<string, string> map = Store.Load(Store.BackupFile); string key = hive + "|" + path + "|" + name;
         if (!map.ContainsKey(key)) return;
+        UndoSeals.Need(key, map[key]);  // the file can be changed by any program: only what the app saved is written back without a question
         string[] p = map[key].Split('\t');
         if (p[0] == "1") {
             string s = Encoding.UTF8.GetString(Convert.FromBase64String(p[2]));
@@ -770,7 +771,14 @@ class Tweak {
     public void Enable() { Enable(Guid.NewGuid().ToString("N")); }
     static readonly object Turn = new object();  // one change at a time: a switch works in the background while another page may change something too
     internal void Enable(string operation) { lock (Turn) { bool was = IsOn(); EnableNow(operation); if (Reboot && !was) RestartNote.Changed(Id, true); } }  // RestartBar.cs
-    internal void Disable(Action<RegOp, bool> restoreRegistry) { lock (Turn) { bool was = IsOn(); DisableNow(restoreRegistry); if (Reboot && was) RestartNote.Changed(Id, false); } }
+    // A saved value without the app's mark stops the undo. The question comes outside the lock: the window may be waiting for it.
+    internal void Disable(Action<RegOp, bool> restoreRegistry) {
+        for (int asked = 0; ; asked++) {
+            try { lock (Turn) { bool was = IsOn(); DisableNow(restoreRegistry); if (Reboot && was) RestartNote.Changed(Id, false); } return; }
+            catch (UndoDoubt d) { if (asked >= 40 || !UndoSeals.Allow(Title, d)) throw; }
+        }
+    }
+    internal const string OldDelivery = @"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config";
     void EnableNow(string operation) {
         if (RecoveryOnly) throw new InvalidOperationException("This setting is available only for recovery.");
         if (!MainForm.CanApply(this)) throw new InvalidOperationException("Your plan does not include this setting.");
@@ -827,10 +835,11 @@ class Tweak {
             if (keys.Length == 0 || keys.Any(key => !saved.ContainsKey(key)))
                 throw new Exception("Undo incomplete. The original settings are missing. Keep your remaining backups.");
         }
+        UndoSeals.Need(Store.Load(Store.BackupFile), Regs.Select(r => r.Hive + "|" + r.Path + "|" + r.Name).Concat(Id == "delivery" ? new[] { "HKLM|" + OldDelivery + "|DODownloadMode" } : new string[0]));
         foreach (RegOp r in Regs) restoreRegistry(r, RecoveryOnly);
         // Earlier releases wrote the local Delivery Optimization configuration.
         if (Id == "delivery") {
-            const string path = @"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config";
+            const string path = OldDelivery;
             Reg.Restore("HKLM", path, "DODownloadMode", RecoveryOnly);
             if (RecoveryOnly) keys = keys.Concat(new[] { "HKLM|" + path + "|DODownloadMode" }).ToArray();
         }
@@ -1235,6 +1244,7 @@ partial class MainForm : Form {
         foreach (string id in Store.Load(Store.StateFile).Keys.Where(x => Tweaks.Get(x) == null)) {
             fail++; sb.AppendLine("FAILED    " + id + " - missing setting definition. Keep your backups and retry in the original app.");
         }
+        try { if (fail == 0 && Store.Load(Store.BackupFile).Count == 0) UndoSeals.Clear(); } catch (Exception ex) { sb.AppendLine("note      the marks of the saved values are still there - " + ex.Message); }
         sb.Insert(0, "Believer Tweaks " + AppInfo.Version + " revert at " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + ": " + ok + " reverted, " + fail + " failed\r\n");
         try { File.WriteAllText(report, sb.ToString()); } catch { }
         return fail;
@@ -1265,6 +1275,7 @@ partial class MainForm : Form {
         bool admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         if (args.Length > 0 && args[0] == "--news") Environment.Exit(admin ? UpdWatch.Headless() : 0);  // the sign-in task for new versions (UpdateNote.cs): never a UAC prompt
         if (admin && (args.Length == 0 || args[0] == "--tray" || args[0] == "--update")) FastStart();
+        if (admin) { try { UndoSeals.First(); } catch { } }  // before anything is changed or put back; if it fails, the next start tries again
         if (args.Length > 0 && args[0] == "--guard") {  // the Settings Guard sign-in task: no window, never a UAC prompt
             Environment.Exit(0);
         }
@@ -1287,6 +1298,6 @@ partial class MainForm : Form {
         // used by the uninstaller: undo every tweak without showing a window; exit code = number of tweaks that failed
         if (args.Length > 1 && args[0] == "--revert-all") { Environment.Exit(HeadlessRevert(args[1])); }
         Theme.Init(Settings.Dark); Prefs.Load(); DarkNative.Init(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-        { MainForm mf = new MainForm(); if (args.Length > 0 && args[0] == "--tray") mf.StartInTray(); if (args.Length > 0 && args[0] == "--update") mf.OpenUpdate(); Application.Run(mf); }
+        { MainForm mf = new MainForm(); UndoSeals.Ask = mf.AskUndo; if (args.Length > 0 && args[0] == "--tray") mf.StartInTray(); if (args.Length > 0 && args[0] == "--update") mf.OpenUpdate(); Application.Run(mf); }
     }
 }

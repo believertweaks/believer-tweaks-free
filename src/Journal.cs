@@ -4,10 +4,11 @@ using System.Collections.Generic;
 using System.IO;
 
 static class AppInfo {
-    public const string Version = "4.0.9";
+    public const string Version = "4.0.10";
     // What changed in this version, for the Settings page: short lines. The full history is below.
     // The installer's "What is new" shows the first 4, two lines each: keep them under ~105 characters.
     public static readonly string[] News = {
+        "Safer undo: the app marks each old value it saves, and asks before it puts back one it did not save.",
         "Sign-in holds on when the internet drops for a moment, and shows a link when no browser opens.",
         "Sign out and a late answer from our server can no longer mix up two accounts on one PC.",
         "Your account page online can change your e-mail, sign out every PC and delete the account.",
@@ -44,6 +45,7 @@ static class AppInfo {
         "Benchmark also measures VALORANT and Counter-Strike 2, and shows an example of the Freeze Detective.",
     };
     public const string Changelog =
+        "4.0.10  Safer undo. The app marks each old value it saves in a place only administrators can change. When a saved value has no mark, it is not put back by itself: the app shows what it would write and asks. The rescue file leaves such values out. What older versions saved is taken over at the first start and is undone as before.\r\n" +
         "4.0.9  Accounts and sign-in. The sign-in waits through a short loss of the connection, shows its link when no browser opens and says why a code was refused. An answer that comes late, after Cancel or Sign out, is thrown away. Sign out says what happened on this PC and on our server. When your plan can't be checked, the app says so and tries again, and it does not send you to pay a second time. The account page online can change the e-mail address, sign out every PC and delete the account; changes like these ask for a fresh sign-in. Fixed: when Windows refused to put the old DNS servers back, their backup could get lost. Now it is kept until Windows really uses them again.\r\n" +
         "4.0.8  A new page DNS in every plan: it asks seven public DNS servers and the one of your router the same six names, puts them in order of their answer time and switches to the one you choose. Put back my DNS returns the servers you had, and the change is on the Undo page too. A faster DNS server can open the launcher, stores and websites sooner. It does not change your ping in a match.\r\n" +
         "4.0.7  Eight new settings. In every plan: Notepad and Paint without AI, and no apps that come with a mouse or keyboard by themselves. Plus: big Windows updates half a year later, Bluetooth off, and Windows services share processes again. Premium: no old IPv6 tunnels, and Wi-Fi that stays with one router (Intel cards). A new page Resources opens Windows tools, the makers' own download pages, guides and our Discord. The app downloads nothing from there by itself. The Account page has a new look, and a click on your account in the menu opens Settings, Rate the app, Discord and Sign out. Long names of settings are no longer cut.\r\n" +

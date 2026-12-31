@@ -115,7 +115,7 @@ static class PowerPlan {
     public static void Off() {
         Dictionary<string, string> m = Store.Load(Store.BackupFile); string was;
         if (m.TryGetValue("power", out was) && was.Length > 0) {
-            string to = Exists(was) ? was : Exists(Balanced) ? Balanced : null;  // the plan was deleted in the meantime: the Windows standard
+            Guid id; string to = Guid.TryParse(was, out id) && Exists(was) ? was : Exists(Balanced) ? Balanced : null;  // the plan was deleted in the meantime: the Windows standard
             if (to == null) throw new Exception("Could not restore the original plan.");
             Activate(to); if (!Same(Active(), to)) throw new Exception("Could not restore the original plan.");
             if (Exists(Ours)) Delete(Ours);
